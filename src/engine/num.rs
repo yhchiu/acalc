@@ -151,6 +151,16 @@ impl CalcNum {
         self.v.to_integer().to_i64()
     }
 
+    /// Low 64 bits of the integer part, as two's complement.
+    pub fn low_u64_bits(&self) -> u64 {
+        let (sign, digits) = self.v.to_integer().to_u64_digits();
+        let mag = digits.first().copied().unwrap_or(0);
+        match sign {
+            Sign::Minus => mag.wrapping_neg(),
+            _ => mag,
+        }
+    }
+
     pub fn factorial(&self) -> Result<Self, CalcError> {
         if self.is_negative() || !self.is_integer() {
             return Err(CalcError::InvalidInput);
