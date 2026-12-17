@@ -1,0 +1,49 @@
+//! Native window. Heavy work waits until after the first frame.
+
+#![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
+
+mod app;
+
+use std::time::Instant;
+
+use eframe::egui;
+
+fn main() -> eframe::Result<()> {
+    let started = Instant::now();
+    // Only the standard keypad is built here. Other modes stay unloaded.
+    let session = acalc::engine::session::Session::new();
+    let viewport = egui::ViewportBuilder::default()
+        .with_title("Calculator")
+        .with_inner_size([360.0, 384.0])
+        .with_min_inner_size([300.0, 300.0])
+        .with_resizable(true)
+        .with_icon(egui::IconData::default());
+    let options = eframe::NativeOptions {
+        viewport,
+        vsync: true,
+        multisampling: 0,
+        depth_buffer: 0,
+        stencil_buffer: 0,
+        hardware_acceleration: eframe::HardwareAcceleration::Preferred,
+        renderer: eframe::Renderer::Glow,
+        persist_window: false,
+        persistence_path: None,
+        dithering: false,
+        centered: true,
+        ..Default::default()
+    };
+    eframe::run_native(
+        "Calculator",
+        options,
+        Box::new(move |cc| {
+            if std::env::var_os("ACALC_TRACE_STARTUP").is_some() {
+                eprintln!(
+                    "ACALC_CONTEXT_MS={:.3}",
+                    started.elapsed().as_secs_f64() * 1000.0
+                );
+            }
+            cc.egui_ctx.set_visuals(app::visuals());
+            Ok(Box::new(app::CalculatorApp::new(session, started)))
+        }),
+    )
+}
