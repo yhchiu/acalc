@@ -1,3 +1,64 @@
-# New repo
+# acalc
 
-This repo was created by a Cursor cloud agent.
+Native desktop calculator for Linux, Windows, and macOS. The modes, menus, and keyboard follow classic Windows Calculator (Windows 7 / Server 2012 `calc.exe`).
+
+Standard, Scientific, Statistics, unit conversion, date calculation, and the worksheets use exact decimal arithmetic, so `0.1 + 0.2` displays `0.3`. Programmer mode uses two's-complement integers at 64, 32, 16, and 8 bits.
+
+acalc 是一個原生桌面計算機，模式、選單與按鍵對應 Windows 7 / Server 2012 小算盤。標準、科學、統計、單位換算、日期與工作表使用精確十進位，所以 `0.1 + 0.2` 會顯示 `0.3`。程式設計師模式則是 64/32/16/8 位元的二補數整數。
+
+## Build
+
+Install a stable Rust toolchain (1.85 or newer; current stable is the version CI uses).
+
+Linux also needs the window-system libraries:
+
+```sh
+sudo apt-get install \
+  libx11-dev libxcb1-dev libxkbcommon-dev libxkbcommon-x11-dev \
+  libgl1-mesa-dev libegl1-mesa-dev libwayland-dev
+```
+
+Then, from this directory:
+
+```sh
+cargo test --locked
+cargo build --release --locked
+cargo run --release
+```
+
+Windows and macOS need only the Rust toolchain. `cargo build --release` produces `target/release/acalc` (on Windows, `target/release/acalc.exe`).
+
+The release profile uses fat LTO, a single codegen unit, and stripped symbols. The window uses the glow renderer. Window-position persistence, accesskit, and the wgpu backend are not compiled in, so cold start stays short.
+
+Set `ACALC_TRACE_STARTUP=1` to print two lines on stderr:
+
+- `ACALC_CONTEXT_MS` — time until the GL context exists
+- `ACALC_FIRST_FRAME_MS` — time until the first frame is drawn
+
+## Modes
+
+View menu, or Alt+1 Standard, Alt+2 Scientific, Alt+3 Programmer, Alt+4 Statistics.
+
+- **Standard** evaluates left to right. Pressing `=` again repeats the last operation.
+- **Scientific** uses precedence (parentheses, then powers and roots, then multiply / divide / mod, then add / subtract). Degrees, radians, and grads. Inv and Hyp stay latched.
+- **Programmer** shows hex, decimal, octal, or binary. Decimal is the signed value; the other bases show the bit pattern. And / Or / Xor / Not, shifts, and rotates stay inside the selected word size. Rsh fills with zero.
+- **Statistics** stores a data set. Add inserts the current value, CAD clears it. The keys report count, mean, square of the mean, sum, sum of squares, population standard deviation, and sample standard deviation.
+
+History (Ctrl+H) is kept for every mode except Programmer. Click an entry to recall it. Ctrl+Shift+D clears it. Digit grouping is in the View menu.
+
+## Side panels
+
+- Basic (Ctrl+F4) closes the side panel.
+- Unit conversion (Ctrl+U): Angle, Area, Energy, Length, Power, Pressure, Temperature, Time, Velocity, Volume, Weight/Mass.
+- Date calculation (Ctrl+E): difference between two dates, or add and subtract years, months, and days. Dates run from 1601 through 9999.
+- Worksheets: Mortgage, Vehicle lease, Fuel economy (mpg), Fuel economy (L/100 km). Choose the field to solve for.
+
+## Keyboard
+
+Digits, `.`, `+`, `-`, `*`, `/`, Enter or `=`, Esc (clear), Del (clear entry), Backspace, F9 (negate), `@` (square root), `r` (reciprocal), `%`.
+
+Memory: Ctrl+L clear, Ctrl+R recall, Ctrl+M store, Ctrl+P add, Ctrl+Q subtract.
+
+Copy is Ctrl+C. Paste is Ctrl+V. Edit, Paste reads the system clipboard.
+
+Scientific keys include `s` `o` `t` for sin/cos/tan, `i` for Inv, `h` for Hyp, `p` for pi, `n` for ln, `l` for log, `q` for square, `y` for x^y, and `!` for factorial. Programmer keys include F5–F8 for the base, F12 / F2 / F3 / F4 for the word size, and A–F for hex digits. Space toggles the selected bit.
