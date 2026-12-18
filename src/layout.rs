@@ -20,7 +20,10 @@ pub const MARGIN: f32 = 10.0;
 /// Height of the menu bar panel, including its bottom border.
 pub const MENU_H: f32 = 23.0;
 /// Height of the display (expression line and value line).
-pub const DISPLAY_H: f32 = 82.0;
+pub fn display_height(result: u16) -> f32 {
+    // Keep the expression line clear of large results without shrinking keys.
+    82.0 + (f32::from(result.saturating_sub(100)) * 0.5).ceil()
+}
 /// Space between the display, the header row, and the keys.
 pub const SECTION_GAP: f32 = 8.0;
 /// Height of the angle selector row in Scientific mode.
@@ -87,36 +90,53 @@ pub fn grid_height(rows: usize, key_h: f32) -> f32 {
 }
 
 /// Height taken above the keys inside the central panel.
-pub fn above_keys(mode: Mode) -> f32 {
+pub fn above_keys(mode: Mode, result: u16) -> f32 {
     let header = spec(mode).header;
     let header = if header > 0.0 {
         header + SECTION_GAP
     } else {
         0.0
     };
-    DISPLAY_H + SECTION_GAP + header
+    display_height(result) + SECTION_GAP + header
 }
 
 /// Inner window size that gives every key exactly `KEY_W` x `KEY_H`.
-pub fn window_size(mode: Mode, panel: Panel) -> Vec2 {
-    window_size_for(mode, panel, vec2(KEY_W, KEY_H))
+pub fn window_size(mode: Mode, panel: Panel, result: u16) -> Vec2 {
+    window_size_for(mode, panel, result, vec2(KEY_W, KEY_H))
 }
 
 /// Smallest inner window size before keys drop below `MIN_KEY`.
-pub fn min_window_size(mode: Mode, panel: Panel) -> Vec2 {
-    window_size_for(mode, panel, MIN_KEY)
+pub fn min_window_size(mode: Mode, panel: Panel, result: u16) -> Vec2 {
+    window_size_for(mode, panel, result, MIN_KEY)
 }
 
-fn window_size_for(mode: Mode, panel: Panel, key: Vec2) -> Vec2 {
+fn window_size_for(mode: Mode, panel: Panel, result: u16, key: Vec2) -> Vec2 {
     let s = spec(mode);
     let w = grid_width(s.groups, key.x) + 2.0 * MARGIN;
-    let h = MENU_H + 2.0 * MARGIN + above_keys(mode) + grid_height(ROWS, key.y);
+    let h = MENU_H + 2.0 * MARGIN + above_keys(mode, result) + grid_height(ROWS, key.y);
     let side = if panel == Panel::None {
         0.0
     } else {
         SIDE_PANEL_W
     };
     vec2(w + side, h)
+}
+
+/// Respect the requested zoom whenever the minimum keypad fits. On smaller
+/// displays, reduce the window first, then the effective zoom for this mode.
+pub fn fit_window(
+    minimum: Vec2,
+    preferred: Vec2,
+    requested: f32,
+    monitor: Option<Vec2>,
+    current: f32,
+) -> (f32, Vec2) {
+    let Some(screen) = monitor.filter(|s| s.x > 0.0 && s.y > 0.0) else {
+        return (requested, preferred * requested);
+    };
+    let room = (screen - vec2(16.0, 64.0) / current).max(minimum / current);
+    let scale = requested.min(room.x / minimum.x).min(room.y / minimum.y);
+    (scale, (preferred * scale).min(room))
 }
 
 /// Key rectangles for one keypad that exactly fills `rect`.
@@ -218,14 +238,33 @@ mod tests {
 
     /// The rectangle the keypad gets inside a window of `size`, without a side panel.
     fn keypad_rect(mode: Mode, size: Vec2) -> Rect {
-        let top = MENU_H + MARGIN + above_keys(mode);
+        let top = MENU_H + MARGIN + above_keys(mode, 100);
         Rect::from_min_max(pos2(MARGIN, top), pos2(size.x - MARGIN, size.y - MARGIN))
+    }
+
+    #[test]
+    fn zoom_keeps_all_modes_within_a_small_screen() {
+        let screen = vec2(1280.0, 720.0);
+        for mode in MODES {
+            for panel in [Panel::None, Panel::History] {
+                let min = min_window_size(mode, panel, 150);
+                let preferred = window_size(mode, panel, 150);
+                let (scale, size) = fit_window(min, preferred, 2.0, Some(screen), 1.0);
+                assert!((1.0..=2.0).contains(&scale));
+                assert!(size.x >= min.x * scale - 0.01 && size.y >= min.y * scale - 0.01);
+                assert!(size.x <= screen.x && size.y <= screen.y);
+                let (_, restored) =
+                    fit_window(min, preferred, 1.0 / scale, Some(screen / scale), scale);
+                assert!(close(restored.x * scale, preferred.x));
+                assert!(close(restored.y * scale, preferred.y));
+            }
+        }
     }
 
     #[test]
     fn default_window_gives_preferred_key_size() {
         for mode in MODES {
-            let size = window_size(mode, Panel::None);
+            let size = window_size(mode, Panel::None, 100);
             let grid = Grid::fit(keypad_rect(mode, size), spec(mode).groups);
             assert!(close(grid.key_size().x, KEY_W), "{mode:?} width");
             assert!(close(grid.key_size().y, KEY_H), "{mode:?} height");
@@ -235,7 +274,7 @@ mod tests {
     #[test]
     fn keypad_reaches_the_right_and_bottom_edges() {
         for mode in MODES {
-            for size in [window_size(mode, Panel::None), vec2(900.0, 760.0)] {
+            for size in [window_size(mode, Panel::None, 100), vec2(900.0, 760.0)] {
                 let rect = keypad_rect(mode, size);
                 let s = spec(mode);
                 let grid = Grid::fit(rect, s.groups);
@@ -293,8 +332,8 @@ mod tests {
     #[test]
     fn side_panel_only_widens_the_window() {
         for mode in MODES {
-            let plain = window_size(mode, Panel::None);
-            let with_panel = window_size(mode, Panel::History);
+            let plain = window_size(mode, Panel::None, 100);
+            let with_panel = window_size(mode, Panel::History, 100);
             assert!(close(with_panel.x - plain.x, SIDE_PANEL_W));
             assert!(close(with_panel.y, plain.y));
         }
@@ -303,8 +342,8 @@ mod tests {
     #[test]
     fn minimum_window_is_smaller_than_default() {
         for mode in MODES {
-            let min = min_window_size(mode, Panel::None);
-            let default = window_size(mode, Panel::None);
+            let min = min_window_size(mode, Panel::None, 100);
+            let default = window_size(mode, Panel::None, 100);
             assert!(min.x < default.x && min.y < default.y, "{mode:?}");
         }
     }

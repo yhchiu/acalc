@@ -166,7 +166,26 @@ Every mode's keypad is a grid that fills the window, so there is no empty strip 
 
 Programmer mode follows the classic layout: base and word size in the left column, Mod, parentheses, rotate, logic, and shift keys with the A–F digits in the middle, the integer keypad on the right, and the 64 bits as two clickable rows of 32 above them.
 
-The theme is a flat light palette with one blue accent. Colors, font sizes, and corner radii are constants in `src/theme.rs`; the keypad geometry is in `src/layout.rs`. Corner radii stay at 5 px or less, because epaint tessellates larger corners with almost twice the points.
+Open **View → Appearance…** to change the built-in font and sizes. The sample updates while you edit. **Apply** saves your choices. **Cancel** or Esc discards changes. **Reset** immediately restores and saves the defaults.
+
+| Setting | Choices | Applies to |
+|---|---|---|
+| Font | Default or Monospace | Keypad, expression and result. Both fonts are built in. |
+| Keypad | 80–150% | Key labels and selectors. Long labels shrink to fit. |
+| Result | 80–150% | Result and error text. The display grows for larger text. |
+| Interface | 100%, 125%, 150%, 175%, 200% | Entire window, in addition to the system DPI scale. |
+
+`Ctrl + +` and `Ctrl + -` step through the interface sizes. Ctrl+0 restores 100%. Use Command on macOS. On small screens a wide or tall mode can temporarily use less zoom to keep its controls visible.
+
+acalc reads one small file on startup and writes it only when preferences change. No system font scan is needed. If the file is absent or invalid, acalc uses the built-in defaults. The file contains only appearance preferences.
+
+| Platform | Settings file |
+|---|---|
+| Windows | `%APPDATA%\acalc\appearance.ini` |
+| Linux | `$XDG_CONFIG_HOME/acalc/appearance.ini` or `$HOME/.config/acalc/appearance.ini` |
+| macOS | `$HOME/Library/Application Support/acalc/appearance.ini` |
+
+The base colors, font sizes and corner radii are defined in `src/theme.rs`. Keypad geometry is in `src/layout.rs`.
 
 ## Side panels
 

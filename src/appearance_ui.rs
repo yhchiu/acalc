@@ -1,0 +1,151 @@
+//! Appearance controls use the current window and keep edits local until Apply.
+
+use eframe::egui::{self, vec2, Align2, Color32, FontId, Painter, Rect, RichText, Sense};
+
+use crate::appearance::{Appearance, FONT_RANGE, ZOOM_LEVELS};
+use crate::theme;
+
+pub enum Action {
+    Editing,
+    Apply,
+    Cancel,
+}
+
+impl Appearance {
+    pub fn zoom_factor(self) -> f32 {
+        f32::from(self.zoom) / 100.0
+    }
+
+    /// Keep egui's keyboard shortcuts in sync with the interface slider.
+    pub fn zoom_shortcut(self, ctx: &egui::Context) -> Option<u16> {
+        use egui::gui_zoom::kb_shortcuts::*;
+        ctx.input_mut(|i| {
+            let zoom = if i.consume_shortcut(&ZOOM_RESET) {
+                100
+            } else if i.consume_shortcut(&ZOOM_IN) || i.consume_shortcut(&ZOOM_IN_SECONDARY) {
+                ZOOM_LEVELS.into_iter().find(|z| *z > self.zoom)?
+            } else if i.consume_shortcut(&ZOOM_OUT) {
+                ZOOM_LEVELS.into_iter().rev().find(|z| *z < self.zoom)?
+            } else {
+                return None;
+            };
+            (zoom != self.zoom).then_some(zoom)
+        })
+    }
+
+    pub fn font(self, size: f32) -> FontId {
+        if self.monospace {
+            FontId::monospace(size)
+        } else {
+            FontId::proportional(size)
+        }
+    }
+
+    /// Keep long scientific functions and segmented choices within their cells.
+    pub fn label(self, painter: &Painter, rect: Rect, text: &str, size: f32, color: Color32) {
+        let mut size = (size * f32::from(self.keys) / 100.0).round();
+        let room = rect.size() - vec2(4.0, 2.0);
+        let mut galley = painter.layout_no_wrap(text.to_owned(), self.font(size), color);
+        if galley.size().x > room.x || galley.size().y > room.y {
+            let ratio = (room.x / galley.size().x).min(room.y / galley.size().y);
+            size = (size * ratio).floor().max(1.0);
+            galley = painter.layout_no_wrap(text.to_owned(), self.font(size), color);
+        }
+        let pos = Align2::CENTER_CENTER
+            .anchor_size(rect.center(), galley.size())
+            .min;
+        painter.galley(pos, galley, color);
+    }
+
+    pub fn show(&mut self, ctx: &egui::Context) -> Action {
+        if ctx.input(|i| i.key_pressed(egui::Key::Escape)) {
+            return Action::Cancel;
+        }
+        let mut action = Action::Editing;
+        egui::CentralPanel::default().show(ctx, |ui| {
+            let available = ui.available_rect_before_wrap();
+            let size = vec2(available.width().min(280.0), 280.0);
+            let rect = Rect::from_center_size(available.center(), size);
+            ui.allocate_new_ui(egui::UiBuilder::new().max_rect(rect), |ui| {
+                ui.spacing_mut().item_spacing = vec2(6.0, 8.0);
+                ui.spacing_mut().interact_size.y = 24.0;
+                ui.heading("Appearance");
+                self.preview(ui);
+                ui.horizontal(|ui| {
+                    ui.radio_value(&mut self.monospace, false, "Default");
+                    ui.radio_value(
+                        &mut self.monospace,
+                        true,
+                        RichText::new("Monospace").monospace(),
+                    );
+                });
+                ui.spacing_mut().slider_width = size.x - 114.0;
+                egui::Grid::new("appearance")
+                    .spacing([6.0, 6.0])
+                    .show(ui, |ui| {
+                        for (name, value) in
+                            [("Keypad", &mut self.keys), ("Result", &mut self.result)]
+                        {
+                            ui.label(name);
+                            ui.add(egui::Slider::new(value, FONT_RANGE).show_value(false));
+                            ui.label(format!("{value}%"));
+                            ui.end_row();
+                        }
+                        ui.label("Interface");
+                        let mut index = ZOOM_LEVELS
+                            .iter()
+                            .position(|n| *n == self.zoom)
+                            .unwrap_or(0);
+                        ui.add(
+                            egui::Slider::new(&mut index, 0..=ZOOM_LEVELS.len() - 1)
+                                .show_value(false),
+                        );
+                        self.zoom = ZOOM_LEVELS[index];
+                        ui.label(format!("{}%", self.zoom));
+                        ui.end_row();
+                    });
+                ui.separator();
+                ui.horizontal(|ui| {
+                    if ui.button("Reset").clicked() {
+                        *self = Self::default();
+                        action = Action::Apply;
+                    }
+                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                        let apply = egui::Button::new(RichText::new("Apply").color(Color32::WHITE))
+                            .fill(theme::ACCENT)
+                            .min_size(vec2(58.0, 26.0));
+                        if ui.add(apply).clicked() {
+                            action = Action::Apply;
+                        }
+                        if ui.button("Cancel").clicked() {
+                            action = Action::Cancel;
+                        }
+                    });
+                });
+            });
+        });
+        action
+    }
+
+    fn preview(self, ui: &mut egui::Ui) {
+        let (rect, _) = ui.allocate_exact_size(vec2(ui.available_width(), 82.0), Sense::hover());
+        let painter = ui.painter_at(rect);
+        painter.rect_filled(rect, theme::KEY_ROUNDING, theme::SURFACE);
+        let inner = rect.shrink(6.0);
+        let left = Rect::from_min_max(inner.min, inner.center_bottom());
+        self.label(
+            &painter,
+            left,
+            "6 × 7",
+            theme::DIGIT.size,
+            theme::TEXT_MUTED,
+        );
+        painter.text(
+            inner.right_center(),
+            Align2::RIGHT_CENTER,
+            "42",
+            self.font((theme::VALUE_SIZES[0] * f32::from(self.result) / 100.0).round()),
+            theme::TEXT,
+        );
+    }
+}

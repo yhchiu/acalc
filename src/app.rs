@@ -18,6 +18,8 @@ use acalc::engine::statistics::Stat;
 use acalc::engine::trig::AngleMode;
 use acalc::engine::units::{self, Category};
 
+use crate::appearance::Appearance;
+use crate::appearance_ui::Action;
 use crate::layout::{self, Grid};
 use crate::theme;
 
@@ -29,12 +31,15 @@ pub struct CalculatorApp {
     session: Session,
     started: Instant,
     first_frame: bool,
-    laid_out: Option<(Mode, Panel)>,
+    laid_out: Option<(Mode, Panel, u16, u16)>,
+    appearance: Appearance,
+    draft: Option<Appearance>,
+    save_failed: bool,
     editing_panel: bool,
     about: bool,
 }
 
-pub fn visuals() -> egui::Visuals {
+fn visuals() -> egui::Visuals {
     use egui::{Rounding, Stroke};
     let mut visuals = egui::Visuals::light();
     visuals.panel_fill = theme::BACKGROUND;
@@ -75,9 +80,24 @@ pub fn visuals() -> egui::Visuals {
 }
 
 impl CalculatorApp {
-    pub fn new(session: Session, started: Instant) -> Self {
+    pub fn new(
+        ctx: &egui::Context,
+        session: Session,
+        started: Instant,
+        appearance: Appearance,
+    ) -> Self {
+        ctx.set_visuals(visuals());
+        // Set the initial scale before the first input pass, with native DPI
+        // still supplied separately by the window system.
+        ctx.options_mut(|o| {
+            o.zoom_factor = appearance.zoom_factor();
+            o.zoom_with_keyboard = false;
+        });
         Self {
             session,
+            appearance,
+            draft: None,
+            save_failed: false,
             started,
             first_frame: true,
             laid_out: None,
@@ -182,22 +202,40 @@ impl CalculatorApp {
     }
 
     fn sync_window(&mut self, ctx: &egui::Context) {
-        let key = (self.session.mode(), self.session.panel());
+        let mode = self.session.mode();
+        let panel = self.session.panel();
+        let result = self.appearance.result;
+        let key = (mode, panel, result, self.appearance.zoom);
         if self.laid_out == Some(key) {
             return;
         }
         let first = self.laid_out.is_none();
         self.laid_out = Some(key);
-        if first && key == (Mode::Standard, Panel::None) {
+        let minimum = layout::min_window_size(mode, panel, result);
+        let preferred = layout::window_size(mode, panel, result);
+        // Viewport coordinates are in the current zoom until the next pass.
+        let current = ctx.zoom_factor();
+        let requested = self.appearance.zoom_factor() / current;
+        let (monitor, outer) = ctx.input(|i| (i.viewport().monitor_size, i.viewport().outer_rect));
+        let (scale, size) = layout::fit_window(minimum, preferred, requested, monitor, current);
+        if first && mode == Mode::Standard && panel == Panel::None && size == preferred {
             return;
         }
-        // Lower the minimum first so a smaller mode can shrink the window.
-        ctx.send_viewport_cmd(ViewportCommand::MinInnerSize(layout::min_window_size(
-            key.0, key.1,
-        )));
-        ctx.send_viewport_cmd(ViewportCommand::InnerSize(layout::window_size(
-            key.0, key.1,
-        )));
+        if (scale - 1.0).abs() > 0.001 {
+            ctx.set_zoom_factor(current * scale);
+        }
+        // Keep the top left corner unless growing would push controls off screen.
+        if let (Some(screen), Some(window)) = (monitor, outer) {
+            if Rect::from_min_size(egui::Pos2::ZERO, screen).contains(window.min) {
+                let limit = (screen - size - vec2(16.0, 64.0) / current).max(egui::Vec2::ZERO);
+                let pos = window.min.min(limit.to_pos2());
+                if pos != window.min {
+                    ctx.send_viewport_cmd(ViewportCommand::OuterPosition(pos));
+                }
+            }
+        }
+        ctx.send_viewport_cmd(ViewportCommand::MinInnerSize(minimum * scale));
+        ctx.send_viewport_cmd(ViewportCommand::InnerSize(size));
     }
 }
 
@@ -211,6 +249,25 @@ impl CalculatorApp {
     /// Builds one frame. Both the OpenGL and the software renderer call this.
     pub fn show(&mut self, ctx: &egui::Context) {
         self.trace_first_frame();
+        if let Some(draft) = &mut self.draft {
+            match draft.show(ctx) {
+                Action::Editing => return,
+                Action::Apply if *draft != self.appearance => {
+                    self.appearance = *draft;
+                    self.save_failed = self.appearance.save().is_err();
+                    self.sync_window(ctx);
+                }
+                Action::Cancel | Action::Apply => {}
+            }
+            self.draft = None;
+            // The new zoom takes effect at the beginning of the next pass.
+            ctx.request_repaint();
+            return;
+        }
+        if let Some(zoom) = self.appearance.zoom_shortcut(ctx) {
+            self.appearance.zoom = zoom;
+            self.save_failed = self.appearance.save().is_err();
+        }
         self.handle_input(ctx);
         self.editing_panel = false;
         TopBottomPanel::top("menu").show(ctx, |ui| self.menus(ui));
@@ -231,6 +288,15 @@ impl CalculatorApp {
             .show(ctx, |ui| self.body(ui));
         if self.about {
             self.about_window(ctx);
+        }
+        if self.save_failed {
+            egui::Window::new("Appearance")
+                .open(&mut self.save_failed)
+                .collapsible(false)
+                .resizable(false)
+                .show(ctx, |ui| {
+                    ui.label("Settings could not be saved.\nChanges apply to this session only.");
+                });
         }
         self.sync_window(ctx);
     }
@@ -256,6 +322,11 @@ impl CalculatorApp {
         self.mode_item(ui, "Programmer    Alt+3", Mode::Programmer);
         self.mode_item(ui, "Statistics    Alt+4", Mode::Statistics);
         ui.separator();
+        if ui.button("Appearance…").clicked() {
+            self.draft = Some(self.appearance);
+            ui.close_menu();
+            ui.ctx().request_repaint();
+        }
         self.panel_item(ui, "History    Ctrl+H", Panel::History);
         if ui
             .selectable_label(self.session.grouping(), "Digit grouping")
@@ -317,7 +388,11 @@ impl CalculatorApp {
         let mode = self.session.mode();
         let spec = layout::spec(mode);
         let area = ui.available_rect_before_wrap();
-        let (display, rest) = take_top(area, layout::DISPLAY_H, layout::SECTION_GAP);
+        let (display, rest) = take_top(
+            area,
+            layout::display_height(self.appearance.result),
+            layout::SECTION_GAP,
+        );
         self.draw_display(ui, display);
         let (header, keys) = if spec.header > 0.0 {
             take_top(rest, spec.header, layout::SECTION_GAP)
@@ -370,14 +445,20 @@ impl CalculatorApp {
             theme::DISPLAY_STROKE,
         );
         let inner = rect.shrink2(vec2(12.0, 8.0));
+        let mut available = inner.size();
         if !expr.is_empty() {
             let galley = fit_text(
                 &painter,
                 &expr,
+                self.appearance,
                 &[theme::EXPR_SIZE],
-                inner.width(),
+                vec2(
+                    inner.width() - if memory { 20.0 } else { 0.0 },
+                    inner.height(),
+                ),
                 theme::EXPR_TEXT,
             );
+            available.y -= galley.size().y;
             painter.galley(
                 pos2(inner.max.x - galley.size().x, inner.min.y),
                 galley,
@@ -389,22 +470,22 @@ impl CalculatorApp {
                 inner.min,
                 Align2::LEFT_TOP,
                 "M",
-                FontId::proportional(theme::MEMORY_SIZE),
+                self.appearance.font(theme::MEMORY_SIZE),
                 theme::MEMORY_TEXT,
             );
         }
-        let value_width = inner.width();
+        let scaled = |size: f32| (size * f32::from(self.appearance.result) / 100.0).round();
         let color = if error {
             theme::ERROR_TEXT
         } else {
             theme::VALUE_TEXT
         };
         let sizes: &[f32] = if error {
-            &theme::ERROR_SIZES
+            &theme::ERROR_SIZES.map(scaled)
         } else {
-            &theme::VALUE_SIZES
+            &theme::VALUE_SIZES.map(scaled)
         };
-        let galley = fit_text(&painter, &value, sizes, value_width, color);
+        let galley = fit_text(&painter, &value, self.appearance, sizes, available, color);
         painter.galley(
             pos2(inner.max.x - galley.size().x, inner.max.y - galley.size().y),
             galley,
@@ -440,7 +521,10 @@ impl CalculatorApp {
         ];
         for (row, cells) in rows.iter().enumerate() {
             for (i, (label, cmd, kind, enabled)) in cells.iter().enumerate() {
-                if key(ui, grid.cell(c + i, row), label, *kind, *enabled) {
+                if self
+                    .appearance
+                    .key(ui, grid.cell(c + i, row), label, *kind, *enabled)
+                {
                     self.session.apply(*cmd);
                 }
             }
@@ -457,30 +541,54 @@ impl CalculatorApp {
                 let d = first + i;
                 let label = DIGIT_LABELS[d as usize];
                 let rect = grid.cell(c + i as usize, row + 2);
-                if key(ui, rect, label, Kind::Digit, digits[d as usize]) {
+                if self
+                    .appearance
+                    .key(ui, rect, label, Kind::Digit, digits[d as usize])
+                {
                     self.session.apply(Command::Digit(d));
                 }
             }
-            if key(ui, grid.cell(c + 3, row + 2), op_label, Kind::Op, true) {
+            if self
+                .appearance
+                .key(ui, grid.cell(c + 3, row + 2), op_label, Kind::Op, true)
+            {
                 self.session.apply(op);
             }
         }
-        if key(ui, grid.span(c, 5, 2, 1), "0", Kind::Digit, digits[0]) {
+        if self
+            .appearance
+            .key(ui, grid.span(c, 5, 2, 1), "0", Kind::Digit, digits[0])
+        {
             self.session.apply(Command::Digit(0));
         }
-        if key(ui, grid.cell(c + 2, 5), ".", Kind::Digit, extras) {
+        if self
+            .appearance
+            .key(ui, grid.cell(c + 2, 5), ".", Kind::Digit, extras)
+        {
             self.session.apply(Command::Dot);
         }
-        if key(ui, grid.cell(c + 3, 5), "+", Kind::Op, true) {
+        if self
+            .appearance
+            .key(ui, grid.cell(c + 3, 5), "+", Kind::Op, true)
+        {
             self.session.apply(Command::Add);
         }
-        if key(ui, grid.cell(c + 4, 2), "%", Kind::Op, extras) {
+        if self
+            .appearance
+            .key(ui, grid.cell(c + 4, 2), "%", Kind::Op, extras)
+        {
             self.session.apply(Command::Percent);
         }
-        if key(ui, grid.cell(c + 4, 3), "1/x", Kind::Op, extras) {
+        if self
+            .appearance
+            .key(ui, grid.cell(c + 4, 3), "1/x", Kind::Op, extras)
+        {
             self.session.apply(Command::Recip);
         }
-        if key(ui, grid.span(c + 4, 4, 1, 2), "=", Kind::Equal, true) {
+        if self
+            .appearance
+            .key(ui, grid.span(c + 4, 4, 1, 2), "=", Kind::Equal, true)
+        {
             self.session.apply(Command::Equals);
         }
     }
@@ -496,7 +604,10 @@ impl CalculatorApp {
         .enumerate()
         {
             let cell = layout::split_h(rect.shrink(2.0), 3, i, 2.0);
-            if choice(ui, cell, label, self.session.angle() == angle) {
+            if self
+                .appearance
+                .choice(ui, cell, label, self.session.angle() == angle)
+            {
                 self.session.apply(cmd);
             }
         }
@@ -549,7 +660,10 @@ impl CalculatorApp {
                     Command::ToggleFe => toggle(self.session.fe()),
                     _ => Kind::Func,
                 };
-                if key(ui, grid.cell(col, row), label, kind, true) {
+                if self
+                    .appearance
+                    .key(ui, grid.cell(col, row), label, kind, true)
+                {
                     self.session.apply(cmd);
                 }
             }
@@ -570,7 +684,10 @@ impl CalculatorApp {
         .enumerate()
         {
             let cell = layout::split_v(bases.shrink(2.0), 4, i, 2.0);
-            if choice(ui, cell, label, self.session.int_base() == base) {
+            if self
+                .appearance
+                .choice(ui, cell, label, self.session.int_base() == base)
+            {
                 self.session.apply(cmd);
             }
         }
@@ -586,13 +703,19 @@ impl CalculatorApp {
         .enumerate()
         {
             let cell = layout::split_v(words.shrink(2.0), 4, i, 2.0);
-            if choice(ui, cell, label, self.session.word_size() == word) {
+            if self
+                .appearance
+                .choice(ui, cell, label, self.session.word_size() == word)
+            {
                 self.session.apply(cmd);
             }
         }
 
         let c = grid.first_col(1);
-        if key(ui, grid.span(c, 0, 2, 1), "Mod", Kind::Func, true) {
+        if self
+            .appearance
+            .key(ui, grid.span(c, 0, 2, 1), "Mod", Kind::Func, true)
+        {
             self.session.apply(Command::Mod);
         }
         let pairs = [
@@ -603,10 +726,16 @@ impl CalculatorApp {
             (("Not", Command::Not), ("And", Command::And)),
         ];
         for (i, ((a, a_cmd), (b, b_cmd))) in pairs.into_iter().enumerate() {
-            if key(ui, grid.cell(c, i + 1), a, Kind::Func, true) {
+            if self
+                .appearance
+                .key(ui, grid.cell(c, i + 1), a, Kind::Func, true)
+            {
                 self.session.apply(a_cmd);
             }
-            if key(ui, grid.cell(c + 1, i + 1), b, Kind::Func, true) {
+            if self
+                .appearance
+                .key(ui, grid.cell(c + 1, i + 1), b, Kind::Func, true)
+            {
                 self.session.apply(b_cmd);
             }
         }
@@ -617,7 +746,10 @@ impl CalculatorApp {
                 .map(|p| p.digit_enabled(digit))
                 .unwrap_or(false);
             let label = DIGIT_LABELS[digit as usize];
-            if key(ui, grid.cell(c + 2, row), label, Kind::Digit, enabled) {
+            if self
+                .appearance
+                .key(ui, grid.cell(c + 2, row), label, Kind::Digit, enabled)
+            {
                 self.session.apply(Command::Digit(digit));
             }
         }
@@ -706,10 +838,16 @@ impl CalculatorApp {
     fn statistics_pad(&mut self, ui: &mut egui::Ui, grid: &Grid) {
         let list = grid.span(0, 0, 3, 2);
         self.data_list(ui, list);
-        if key(ui, grid.span(0, 2, 2, 1), "Add", Kind::Equal, true) {
+        if self
+            .appearance
+            .key(ui, grid.span(0, 2, 2, 1), "Add", Kind::Equal, true)
+        {
             self.session.apply(Command::AddDatum);
         }
-        if key(ui, grid.cell(2, 2), "CAD", Kind::Clear, true) {
+        if self
+            .appearance
+            .key(ui, grid.cell(2, 2), "CAD", Kind::Clear, true)
+        {
             self.session.apply(Command::ClearData);
         }
         for (col, (label, stat)) in [
@@ -720,7 +858,10 @@ impl CalculatorApp {
         .into_iter()
         .enumerate()
         {
-            if key(ui, grid.cell(col, 3), label, Kind::Func, true) {
+            if self
+                .appearance
+                .key(ui, grid.cell(col, 3), label, Kind::Func, true)
+            {
                 self.session.apply(Command::Stat(stat));
             }
         }
@@ -732,7 +873,7 @@ impl CalculatorApp {
             let band = grid.span(0, row + 4, 3, 1);
             for (i, (label, stat)) in pair.into_iter().enumerate() {
                 let rect = layout::split_h(band, 2, i, layout::GAP);
-                if key(ui, rect, label, Kind::Func, true) {
+                if self.appearance.key(ui, rect, label, Kind::Func, true) {
                     self.session.apply(Command::Stat(stat));
                 }
             }
@@ -980,24 +1121,25 @@ fn take_top(rect: Rect, h: f32, gap: f32) -> (Rect, Rect) {
     (top, rest)
 }
 
-/// Lay out `text` at the first size in `sizes` that fits `max_width`.
+/// Use the largest requested size that fits between the other display elements.
 /// If none fits, the last size is cut short with an ellipsis.
 fn fit_text(
     painter: &Painter,
     text: &str,
+    appearance: Appearance,
     sizes: &[f32],
-    max_width: f32,
+    available: egui::Vec2,
     color: egui::Color32,
 ) -> Arc<Galley> {
     for &size in sizes {
-        let galley = painter.layout_no_wrap(text.to_owned(), FontId::proportional(size), color);
-        if galley.size().x <= max_width {
+        let galley = painter.layout_no_wrap(text.to_owned(), appearance.font(size), color);
+        if galley.size().x <= available.x && galley.size().y <= available.y {
             return galley;
         }
     }
-    let size = sizes.last().copied().unwrap_or(14.0);
-    let mut job = LayoutJob::simple_singleline(text.to_owned(), FontId::proportional(size), color);
-    job.wrap.max_width = max_width.max(1.0);
+    let size = sizes.last().copied().unwrap_or(14.0).min(18.0);
+    let mut job = LayoutJob::simple_singleline(text.to_owned(), appearance.font(size), color);
+    job.wrap.max_width = available.x.max(1.0);
     job.wrap.max_rows = 1;
     job.wrap.break_anywhere = true;
     job.wrap.overflow_character = Some('…');
@@ -1035,42 +1177,38 @@ fn key_style(kind: Kind) -> theme::KeyStyle {
     }
 }
 
-/// One keypad key painted into `rect`. Returns true when clicked.
-fn key(ui: &mut egui::Ui, rect: Rect, label: &str, kind: Kind, enabled: bool) -> bool {
-    // Hex "C" and Clear "C" share a label, so digits get their own id space.
-    let id = ui.id().with(("key", label, matches!(kind, Kind::Digit)));
-    let sense = if enabled {
-        Sense::click()
-    } else {
-        Sense::hover()
-    };
-    let response = ui.interact(rect, id, sense);
-    let style = key_style(kind);
-    let (fill, text) = if !enabled {
-        (style.fill, theme::DISABLED_TEXT)
-    } else if response.is_pointer_button_down_on() {
-        (style.pressed, style.text)
-    } else if response.hovered() {
-        (style.hover, style.text)
-    } else {
-        (style.fill, style.text)
-    };
-    // Labels grow with the keys when the window is enlarged. Whole-pixel sizes
-    // keep the font atlas from filling with near-duplicate glyphs.
-    let scale = (rect.width() / layout::KEY_W)
-        .min(rect.height() / layout::KEY_H)
-        .clamp(0.85, 1.6);
-    let size = (style.size * scale).round();
-    let painter = ui.painter();
-    painter.rect(rect, theme::KEY_ROUNDING, fill, style.stroke);
-    painter.text(
-        rect.center(),
-        Align2::CENTER_CENTER,
-        label,
-        FontId::proportional(size),
-        text,
-    );
-    response.clicked()
+impl Appearance {
+    /// One keypad key painted into `rect`. Returns true when clicked.
+    fn key(self, ui: &mut egui::Ui, rect: Rect, label: &str, kind: Kind, enabled: bool) -> bool {
+        // Hex "C" and Clear "C" share a label, so digits get their own id space.
+        let id = ui.id().with(("key", label, matches!(kind, Kind::Digit)));
+        let sense = if enabled {
+            Sense::click()
+        } else {
+            Sense::hover()
+        };
+        let response = ui.interact(rect, id, sense);
+        let style = key_style(kind);
+        let (fill, text) = if !enabled {
+            (style.fill, theme::DISABLED_TEXT)
+        } else if response.is_pointer_button_down_on() {
+            (style.pressed, style.text)
+        } else if response.hovered() {
+            (style.hover, style.text)
+        } else {
+            (style.fill, style.text)
+        };
+        // Labels grow with the keys when the window is enlarged. Whole-pixel sizes
+        // keep the font atlas from filling with near-duplicate glyphs.
+        let scale = (rect.width() / layout::KEY_W)
+            .min(rect.height() / layout::KEY_H)
+            .clamp(0.85, 1.6);
+        let size = style.size * scale;
+        let painter = ui.painter();
+        painter.rect(rect, theme::KEY_ROUNDING, fill, style.stroke);
+        self.label(painter, rect, label, size, text);
+        response.clicked()
+    }
 }
 
 /// Title at the top of a side panel.
@@ -1115,33 +1253,29 @@ fn segment_track(ui: &egui::Ui, rect: Rect) {
     );
 }
 
-/// One option of a segmented selector. Returns true when clicked.
-fn choice(ui: &mut egui::Ui, rect: Rect, label: &str, selected: bool) -> bool {
-    let response = ui.interact(rect, ui.id().with(("choice", label)), Sense::click());
-    let painter = ui.painter();
-    if selected {
-        painter.rect(
-            rect,
-            theme::CHOICE_ROUNDING,
-            theme::CHOICE_ON_FILL,
-            theme::CHOICE_ON_STROKE,
-        );
-    } else if response.hovered() {
-        painter.rect_filled(rect, theme::CHOICE_ROUNDING, theme::CHOICE_HOVER);
+impl Appearance {
+    /// One option of a segmented selector. Returns true when clicked.
+    fn choice(self, ui: &mut egui::Ui, rect: Rect, label: &str, selected: bool) -> bool {
+        let response = ui.interact(rect, ui.id().with(("choice", label)), Sense::click());
+        let painter = ui.painter();
+        if selected {
+            painter.rect(
+                rect,
+                theme::CHOICE_ROUNDING,
+                theme::CHOICE_ON_FILL,
+                theme::CHOICE_ON_STROKE,
+            );
+        } else if response.hovered() {
+            painter.rect_filled(rect, theme::CHOICE_ROUNDING, theme::CHOICE_HOVER);
+        }
+        let color = if selected {
+            theme::CHOICE_ON_TEXT
+        } else {
+            theme::CHOICE_TEXT
+        };
+        self.label(painter, rect, label, theme::CHOICE_SIZE, color);
+        response.clicked()
     }
-    let color = if selected {
-        theme::CHOICE_ON_TEXT
-    } else {
-        theme::CHOICE_TEXT
-    };
-    painter.text(
-        rect.center(),
-        Align2::CENTER_CENTER,
-        label,
-        FontId::proportional(theme::CHOICE_SIZE),
-        color,
-    );
-    response.clicked()
 }
 
 fn combo_index(ui: &mut egui::Ui, id: &str, caption: &str, names: &[&str], index: &mut usize) {
@@ -1275,8 +1409,8 @@ fn read_clipboard() -> Option<String> {
 
 #[test]
 fn releasing_alt_in_the_same_frame_does_not_type_the_mode_shortcut() {
-    let mut app = CalculatorApp::new(Session::new(), Instant::now());
     let ctx = egui::Context::default();
+    let mut app = CalculatorApp::new(&ctx, Session::new(), Instant::now(), Appearance::default());
     let key = |key, modifiers| egui::Event::Key {
         key,
         physical_key: None,
@@ -1297,4 +1431,65 @@ fn releasing_alt_in_the_same_frame_does_not_type_the_mode_shortcut() {
     let _ = ctx.run(input, |ctx| app.handle_input(ctx));
     assert_eq!(app.session.mode(), Mode::Programmer);
     assert_eq!(app.session.display(), "7");
+}
+
+#[test]
+fn largest_fonts_stay_inside_the_smallest_window_in_every_mode() {
+    for monospace in [false, true] {
+        for mode in [
+            Mode::Standard,
+            Mode::Scientific,
+            Mode::Programmer,
+            Mode::Statistics,
+        ] {
+            let prefs = Appearance {
+                monospace,
+                keys: 150,
+                result: 150,
+                zoom: 150,
+            };
+            let ctx = egui::Context::default();
+            let mut session = Session::new();
+            session.set_mode(mode);
+            let mut app = CalculatorApp::new(&ctx, session, Instant::now(), prefs);
+            for cmd in [
+                Command::Digit(6),
+                Command::Mul,
+                Command::Digit(7),
+                Command::Equals,
+            ] {
+                app.session.apply(cmd);
+            }
+            let size = layout::min_window_size(mode, Panel::None, prefs.result);
+            let screen = Rect::from_min_size(egui::Pos2::ZERO, size);
+            let input = egui::RawInput {
+                screen_rect: Some(screen),
+                ..Default::default()
+            };
+            let output = ctx.run(input, |ctx| app.show(ctx));
+            assert_eq!(output.pixels_per_point, 1.5);
+            let mut display = Vec::new();
+            for shape in output.shapes {
+                if let egui::Shape::Text(text) = shape.shape {
+                    let bounds = Rect::from_min_size(text.pos, text.galley.size());
+                    assert!(
+                        screen.expand(1.0).contains_rect(bounds),
+                        "{mode:?} {:?} {bounds:?}",
+                        text.galley.text()
+                    );
+                    if mode == Mode::Standard
+                        && text.pos.y > layout::MENU_H
+                        && text.pos.y < layout::MENU_H + layout::display_height(prefs.result)
+                    {
+                        display.push((text.galley.text().to_owned(), bounds));
+                    }
+                }
+            }
+            if mode == Mode::Standard {
+                assert_eq!(display.len(), 2, "{display:?}");
+                assert_eq!(display[1].0, "42");
+                assert!(display[0].1.bottom() <= display[1].1.top());
+            }
+        }
+    }
 }

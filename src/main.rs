@@ -4,6 +4,7 @@
 
 mod app;
 mod appearance;
+mod appearance_ui;
 mod layout;
 #[cfg(any(windows, target_os = "linux", feature = "software-render"))]
 mod software;
@@ -19,22 +20,29 @@ fn main() -> eframe::Result<()> {
     let session = acalc::engine::session::Session::new();
     let mode = acalc::engine::keymap::Mode::Standard;
     let panel = acalc::engine::keymap::Panel::None;
+    let appearance = appearance::Appearance::load();
+    let size = layout::window_size(mode, panel, appearance.result);
+    let minimum = layout::min_window_size(mode, panel, appearance.result);
     let viewport = egui::ViewportBuilder::default()
         .with_title("Calculator")
-        .with_inner_size(layout::window_size(mode, panel))
-        .with_min_inner_size(layout::min_window_size(mode, panel))
+        .with_inner_size(size)
+        .with_min_inner_size(minimum)
         .with_resizable(true)
         .with_icon(egui::IconData::default());
     #[cfg(any(windows, target_os = "linux", feature = "software-render"))]
     if software::requested() {
         return software::run(viewport, |ctx| {
             trace_context(started, "software");
-            ctx.set_visuals(app::visuals());
-            app::CalculatorApp::new(session, started)
+            app::CalculatorApp::new(ctx, session, started, appearance)
         });
     }
+    // eframe creates its native window before the app configures egui's zoom.
+    // The software path creates it afterwards and egui-winit scales it for us.
+    let zoom = appearance.zoom_factor();
     let options = eframe::NativeOptions {
-        viewport,
+        viewport: viewport
+            .with_inner_size(size * zoom)
+            .with_min_inner_size(minimum * zoom),
         vsync: true,
         multisampling: 0,
         depth_buffer: 0,
@@ -52,8 +60,12 @@ fn main() -> eframe::Result<()> {
         options,
         Box::new(move |cc| {
             trace_context(started, "opengl");
-            cc.egui_ctx.set_visuals(app::visuals());
-            Ok(Box::new(app::CalculatorApp::new(session, started)))
+            Ok(Box::new(app::CalculatorApp::new(
+                &cc.egui_ctx,
+                session,
+                started,
+                appearance,
+            )))
         }),
     );
     // Even an explicit OpenGL request can fail on an older driver.

@@ -112,7 +112,9 @@ impl Runner {
                 .primary_monitor()
                 .or_else(|| event_loop.available_monitors().next()),
         ) {
-            let screen = monitor.size().to_logical::<f32>(monitor.scale_factor());
+            let screen = monitor
+                .size()
+                .to_logical::<f32>(monitor.scale_factor() * f64::from(self.ctx.zoom_factor()));
             if screen.width > 0.0 && screen.height > 0.0 {
                 builder = builder.with_position([
                     ((screen.width - size.x) / 2.0).max(0.0),
