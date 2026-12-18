@@ -4,7 +4,7 @@ Native desktop calculator for Linux, Windows, and macOS. The modes, menus, and k
 
 Standard, Scientific, Statistics, unit conversion, date calculation, and the worksheets use exact decimal arithmetic, so `0.1 + 0.2` displays `0.3`. Programmer mode uses two's-complement integers at 64, 32, 16, and 8 bits.
 
-acalc 是一個原生桌面計算機，模式、選單與按鍵對應 Windows 7 / Server 2012 小算盤。標準、科學、統計、單位換算、日期與工作表使用精確十進位，所以 `0.1 + 0.2` 會顯示 `0.3`。程式設計師模式則是 64/32/16/8 位元的二補數整數。`scripts/build-linux-glibc227.sh` 可做出只需 glibc 2.27 的 Linux x86_64 執行檔。
+acalc 是一個原生桌面計算機，模式、選單與按鍵對應 Windows 7 / Server 2012 小算盤。標準、科學、統計、單位換算、日期與工作表使用精確十進位，所以 `0.1 + 0.2` 會顯示 `0.3`。程式設計師模式則是 64/32/16/8 位元的二補數整數。`scripts/build-linux-glibc227.sh` 可做出只需 glibc 2.27 的 Linux x86_64 執行檔，`scripts/build-windows.sh` 可在 Linux 上做出 Windows 7 SP1 以上都能執行的 acalc.exe。
 
 ## Build
 
@@ -48,6 +48,40 @@ When `objdump` is installed, the script rejects the binary if any `GLIBC_` symbo
 - `dist/acalc-linux-x86_64-glibc227.tar.gz`
 
 `dist/` is gitignored. Tested tool versions are Zig 0.17.1 and cargo-zigbuild 0.25.0. Linux CI uses this same build and checks the glibc symbol versions.
+
+### Portable Windows executable (Windows 7 SP1+)
+
+`cargo build --release` on Windows, or `--target x86_64-pc-windows-gnu` from Linux, uses stable Rust, whose standard library calls `ProcessPrng` and `WaitOnAddress`. That executable needs Windows 10 / Server 2016 or newer.
+
+To build one `acalc.exe` that also runs on Windows 7 SP1, Server 2008 R2, Windows 8/8.1, and Server 2012/2012 R2, run on Linux:
+
+```sh
+./scripts/build-windows.sh
+```
+
+The script uses the tier-3 `x86_64-win7-windows-gnu` target, which rebuilds the standard library on a pinned nightly (`nightly-2026-12-18` with `rust-src`), and links with MinGW-w64. It checks for `rustup`, that nightly, `x86_64-w64-mingw32-gcc`, and `x86_64-w64-mingw32-objdump` (or `llvm-objdump`). If one is missing, it prints the install command and stops. It then runs:
+
+```sh
+cargo +nightly-2026-12-18 build -Z build-std=std,panic_abort \
+  --release --locked --target x86_64-win7-windows-gnu
+```
+
+and reads the import table. The script rejects the executable if it imports a DLL that Windows 7 SP1 does not ship (such as an `api-ms-win-*` API set, `bcryptprimitives.dll`, or a MinGW runtime DLL) or a function added after Windows 7 (such as `ProcessPrng`, `WaitOnAddress`, or `GetDpiForWindow`). Outputs:
+
+- `target/x86_64-win7-windows-gnu/release/acalc.exe`
+- `dist/acalc-windows-x86_64.exe`
+
+The executable is self-contained: it needs only DLLs that come with Windows. Linux CI runs this same script.
+
+### System requirements
+
+| | Minimum |
+|---|---|
+| Windows | Windows 7 SP1 or Server 2008 R2, 64-bit, with the executable from `build-windows.sh`. A stable-Rust build needs Windows 10 or Server 2016. |
+| Linux | x86_64 with glibc 2.27 (`build-linux-glibc227.sh`), X11 or Wayland |
+| CPU | x86-64 (any 64-bit Intel or AMD processor) |
+| Graphics | OpenGL 2.0. On Windows without it (OpenGL 1.1 only, common in VMs and Remote Desktop), acalc draws in software instead. |
+| Memory and disk | About 15 MB of RAM with software rendering; with OpenGL the graphics driver adds its own share. The Windows executable is about 4.4 MB. |
 
 The release profile uses fat LTO, a single codegen unit, and stripped symbols. The window uses the glow renderer. Window-position persistence, accesskit, and the wgpu backend are not compiled in, so cold start stays short.
 

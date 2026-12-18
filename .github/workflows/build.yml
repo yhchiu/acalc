@@ -20,6 +20,8 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y \
             binutils \
+            binutils-mingw-w64-x86-64 \
+            gcc-mingw-w64-x86-64 \
             libx11-dev \
             libxcb1-dev \
             libxkbcommon-dev \
@@ -64,3 +66,9 @@ jobs:
             exit 1
           fi
           echo "$highest is <= $limit"
+      - name: Install the pinned nightly for the Windows 7 build
+        if: runner.os == 'Linux'
+        run: rustup toolchain install nightly-2026-12-18 --profile minimal --component rust-src
+      - name: Release build (Windows 7+, cross-compiled; checks imported DLLs and functions)
+        if: runner.os == 'Linux'
+        run: ./scripts/build-windows.sh
