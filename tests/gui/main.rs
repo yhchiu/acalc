@@ -113,7 +113,8 @@ fn release_gui_smoke() {
     });
     save("standard", &initial);
 
-    window.calculate_and_copy();
+    window.calculate();
+    window.copy();
     app.until("Ctrl+C to copy 42", 5, || {
         (window.clipboard().as_deref() == Some("42")).then_some(())
     });
@@ -131,5 +132,9 @@ fn release_gui_smoke() {
         })
     });
     save("programmer", &programmer);
+    window.copy();
+    app.until("Programmer to reset to 0 after Alt+3", 5, || {
+        (window.clipboard().as_deref() == Some("0")).then_some(())
+    });
     app.close(&window);
 }

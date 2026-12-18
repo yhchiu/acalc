@@ -107,7 +107,11 @@ impl CalculatorApp {
         let mut copied = false;
         ctx.input(|input| {
             let mods_now = mods_of(input.modifiers);
+            let mut key_mods = None;
             for event in &input.events {
+                // egui-winit emits Text immediately after its Key event. Alt
+                // may already be released by the time this frame is drawn.
+                let text_mods = key_mods.take().unwrap_or(mods_now);
                 match event {
                     egui::Event::Copy => {
                         if !editing {
@@ -120,7 +124,7 @@ impl CalculatorApp {
                         }
                     }
                     egui::Event::Text(text) => {
-                        if editing || mods_now.ctrl || mods_now.alt {
+                        if editing || text_mods.ctrl || text_mods.alt {
                             continue;
                         }
                         for ch in text.chars() {
@@ -137,6 +141,7 @@ impl CalculatorApp {
                         ..
                     } => {
                         let mods = mods_of(*modifiers);
+                        key_mods = Some(mods);
                         let id = key_id(*key);
                         let Some(id) = id else { continue };
                         if *repeat && !matches!(id, KeyId::Backspace | KeyId::Enter) {
@@ -1266,4 +1271,30 @@ fn is_global(cmd: Command) -> bool {
 
 fn read_clipboard() -> Option<String> {
     arboard::Clipboard::new().ok()?.get_text().ok()
+}
+
+#[test]
+fn releasing_alt_in_the_same_frame_does_not_type_the_mode_shortcut() {
+    let mut app = CalculatorApp::new(Session::new(), Instant::now());
+    let ctx = egui::Context::default();
+    let key = |key, modifiers| egui::Event::Key {
+        key,
+        physical_key: None,
+        pressed: true,
+        repeat: false,
+        modifiers,
+    };
+    // egui-winit can report both the shortcut and its text after Alt is up.
+    let input = egui::RawInput {
+        events: vec![
+            key(egui::Key::Num3, egui::Modifiers::ALT),
+            egui::Event::Text("3".into()),
+            key(egui::Key::Num7, egui::Modifiers::NONE),
+            egui::Event::Text("7".into()),
+        ],
+        ..Default::default()
+    };
+    let _ = ctx.run(input, |ctx| app.handle_input(ctx));
+    assert_eq!(app.session.mode(), Mode::Programmer);
+    assert_eq!(app.session.display(), "7");
 }

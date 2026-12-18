@@ -134,7 +134,7 @@ impl Window {
         }
     }
 
-    pub fn calculate_and_copy(&self) {
+    pub fn calculate(&self) {
         // Both displays are fresh. Never accept a stale result.
         assert_ne!(self.clipboard().as_deref(), Some("42"));
         match *self {
@@ -142,17 +142,21 @@ impl Window {
                 run("xdotool", &["windowfocus", &id.to_string()]);
                 run(
                     "xdotool",
-                    &[
-                        "key", "--delay", "80", "1", "2", "plus", "3", "0", "equal", "ctrl+c",
-                    ],
+                    &["key", "--delay", "80", "1", "2", "plus", "3", "0", "equal"],
                 );
             }
             Self::Wayland(pid) => {
                 assert_eq!(sway_window(&sway_tree(), pid).unwrap()["focused"], true);
                 run("wtype", &["-d", "80", "12+30="]);
-                run("wtype", &["-M", "ctrl", "-k", "c", "-m", "ctrl"]);
             }
         }
+    }
+
+    pub fn copy(&self) {
+        match self {
+            Self::X11(_) => run("xdotool", &["key", "ctrl+c"]),
+            Self::Wayland(_) => run("wtype", &["-M", "ctrl", "-k", "c", "-m", "ctrl"]),
+        };
     }
 
     pub fn clipboard(&self) -> Option<String> {

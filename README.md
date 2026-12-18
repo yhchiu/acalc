@@ -119,7 +119,7 @@ Set `ACALC_TRACE_STARTUP=1` to print the selected renderer and startup timings t
 
 ## GUI regression and smoke tests
 
-GitHub Actions runs the portable builds on Windows, X11 (Xvfb), and native Wayland (headless Sway with Xwayland disabled). The startup test gives the child process 10 seconds to show its window without input. The smoke test checks the keypad, types `12+30=`, verifies that Ctrl+C copies `42`, and switches to Programmer with Alt+3. It checks the new window dimensions and the distribution of light and dark pixels across the keypad, allowing for font and DPI differences. Both tests request a normal close and require a successful exit within 5 seconds.
+GitHub Actions runs the portable builds on Windows, X11 (Xvfb), and native Wayland (headless Sway with Xwayland disabled). The startup test gives the child process 10 seconds to show its window without input. The smoke test checks the keypad, types `12+30=`, verifies that Ctrl+C copies `42`, and switches to Programmer with Alt+3. A second copy verifies that the display resets to `0` without entering the shortcut digit. The test checks the new window dimensions and the distribution of light and dark pixels across the keypad, allowing for font and DPI differences. Both tests request a normal close and require a successful exit within 5 seconds.
 
 To repeat the Linux tests after building the tarball, run the following as a regular user. Each test desktop has its own clipboard.
 

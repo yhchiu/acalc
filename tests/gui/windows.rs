@@ -109,7 +109,7 @@ impl Window {
         std::thread::sleep(Duration::from_millis(80));
     }
 
-    pub fn calculate_and_copy(&self) {
+    pub fn calculate(&self) {
         // SAFETY: This uses the top-level window found for our child.
         unsafe {
             SetForegroundWindow(self.0);
@@ -119,6 +119,9 @@ impl Window {
         for key in [VK_1, VK_2, VK_ADD, VK_3, VK_0, VK_OEM_PLUS] {
             self.press(&[key]);
         }
+    }
+
+    pub fn copy(&self) {
         self.press(&[VK_CONTROL, VK_C]);
     }
 
