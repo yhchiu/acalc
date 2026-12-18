@@ -1,52 +1,32 @@
 use std::process::{Command, Output};
 
+use image::RgbImage;
 use serde_json::Value;
-use x11rb::protocol::xproto::{ClientMessageEvent, ConnectionExt, EventMask};
+use x11rb::connection::Connection;
+use x11rb::protocol::xproto::{ClientMessageEvent, ConnectionExt, EventMask, ImageFormat};
 
 pub enum Window {
     X11(u32),
     Wayland(u32),
 }
 
-impl Window {
-    pub fn close(&self) {
-        match *self {
-            Self::X11(id) => {
-                // Xvfb has no window manager to translate Alt+F4.
-                let (conn, _) = x11rb::connect(None).unwrap();
-                let atom = |name| conn.intern_atom(false, name).unwrap().reply().unwrap().atom;
-                let close = ClientMessageEvent::new(
-                    32,
-                    id,
-                    atom(b"WM_PROTOCOLS"),
-                    [atom(b"WM_DELETE_WINDOW"), x11rb::CURRENT_TIME, 0, 0, 0],
-                );
-                conn.send_event(false, id, EventMask::NO_EVENT, close)
-                    .unwrap()
-                    .check()
-                    .unwrap();
-            }
-            Self::Wayland(pid) => {
-                // Sway sends xdg_toplevel.close to a native Wayland client.
-                let out = command("swaymsg", &[&format!("[pid={pid}] kill")]);
-                assert!(out.status.success(), "Sway could not close Calculator");
-            }
-        }
-    }
-}
-
 fn command(program: &str, args: &[&str]) -> Output {
-    let output = Command::new("timeout")
+    Command::new("timeout")
         .args(["2s", program])
         .args(args)
         .output()
-        .unwrap();
+        .unwrap()
+}
+
+fn run(program: &str, args: &[&str]) -> Vec<u8> {
+    let out = command(program, args);
     assert!(
-        output.status.success() || output.status.code() == Some(1),
-        "{program} {args:?} failed: {}",
-        String::from_utf8_lossy(&output.stderr)
+        out.status.success(),
+        "{program} {args:?} failed ({}): {}",
+        out.status,
+        String::from_utf8_lossy(&out.stderr)
     );
-    output
+    out.stdout
 }
 
 fn sway_window(tree: &Value, pid: u32) -> Option<&Value> {
@@ -62,6 +42,26 @@ fn sway_window(tree: &Value, pid: u32) -> Option<&Value> {
         .filter_map(|key| tree[key].as_array())
         .flatten()
         .find_map(|child| sway_window(child, pid))
+}
+
+fn sway_tree() -> Value {
+    serde_json::from_slice(&run("swaymsg", &["-rt", "get_tree"])).unwrap()
+}
+
+#[test]
+fn only_accepts_the_childs_visible_native_wayland_window() {
+    let mut tree = serde_json::json!({
+        "nodes": [{"floating_nodes": [{
+            "name": "Calculator", "pid": 123, "visible": true, "shell": "xdg_shell"
+        }]}]
+    });
+    assert!(sway_window(&tree, 123).is_some());
+    assert!(sway_window(&tree, 456).is_none());
+    tree["nodes"][0]["floating_nodes"][0]["shell"] = "xwayland".into();
+    assert!(sway_window(&tree, 123).is_none());
+    tree["nodes"][0]["floating_nodes"][0]["shell"] = "xdg_shell".into();
+    tree["nodes"][0]["floating_nodes"][0]["visible"] = false.into();
+    assert!(sway_window(&tree, 123).is_none());
 }
 
 pub fn find(pid: u32) -> Option<Window> {
@@ -85,11 +85,114 @@ pub fn find(pid: u32) -> Option<Window> {
                 .next()
                 .map(|id| Window::X11(id.parse().unwrap()))
         }
-        Ok("wayland") => {
-            let tree = command("swaymsg", &["-rt", "get_tree"]);
-            let tree: Value = serde_json::from_slice(&tree.stdout).unwrap();
-            sway_window(&tree, pid).map(|_| Window::Wayland(pid))
-        }
+        Ok("wayland") => sway_window(&sway_tree(), pid).map(|_| Window::Wayland(pid)),
         _ => panic!("Run GUI tests under scripts/with-linux-display.sh x11 or wayland"),
+    }
+}
+
+fn x11_image(window: Option<u32>) -> Option<RgbImage> {
+    let (conn, screen) = x11rb::connect(None).ok()?;
+    let id = window.unwrap_or(conn.setup().roots[screen].root);
+    let geometry = conn.get_geometry(id).ok()?.reply().ok()?;
+    let (w, h) = (geometry.width, geometry.height);
+    let pixels = conn
+        .get_image(ImageFormat::Z_PIXMAP, id, 0, 0, w, h, u32::MAX)
+        .ok()?
+        .reply()
+        .ok()?;
+    Some(super::frame::from_bgrx(w.into(), h.into(), &pixels.data))
+}
+
+pub fn failure_image(pid: u32) -> Option<RgbImage> {
+    // The wrapper creates a private display, even if the app failed to map.
+    if let Some(image) = find(pid).and_then(|window| window.capture()) {
+        return Some(image);
+    }
+    if std::env::var("ACALC_TEST_DESKTOP").unwrap() == "x11" {
+        x11_image(None)
+    } else {
+        image::load_from_memory(&run("grim", &["-"]))
+            .ok()
+            .map(|i| i.into_rgb8())
+    }
+}
+
+impl Window {
+    pub fn capture(&self) -> Option<RgbImage> {
+        match *self {
+            Self::X11(id) => x11_image(Some(id)),
+            Self::Wayland(pid) => {
+                let tree = sway_tree();
+                let rect = &sway_window(&tree, pid)?["rect"];
+                let area = format!(
+                    "{},{} {}x{}",
+                    rect["x"], rect["y"], rect["width"], rect["height"]
+                );
+                let png = run("grim", &["-g", &area, "-"]);
+                Some(image::load_from_memory(&png).unwrap().into_rgb8())
+            }
+        }
+    }
+
+    pub fn calculate_and_copy(&self) {
+        // Both displays are fresh. Never accept a stale result.
+        assert_ne!(self.clipboard().as_deref(), Some("42"));
+        match *self {
+            Self::X11(id) => {
+                run("xdotool", &["windowfocus", &id.to_string()]);
+                run(
+                    "xdotool",
+                    &[
+                        "key", "--delay", "80", "1", "2", "plus", "3", "0", "equal", "ctrl+c",
+                    ],
+                );
+            }
+            Self::Wayland(pid) => {
+                assert_eq!(sway_window(&sway_tree(), pid).unwrap()["focused"], true);
+                run("wtype", &["-d", "80", "12+30="]);
+                run("wtype", &["-M", "ctrl", "-k", "c", "-m", "ctrl"]);
+            }
+        }
+    }
+
+    pub fn clipboard(&self) -> Option<String> {
+        let out = match self {
+            Self::X11(_) => command("xclip", &["-selection", "clipboard", "-o"]),
+            Self::Wayland(_) => command("wl-paste", &["--no-newline"]),
+        };
+        out.status
+            .success()
+            .then(|| String::from_utf8(out.stdout).unwrap())
+    }
+
+    pub fn programmer_mode(&self) {
+        match self {
+            Self::X11(_) => run("xdotool", &["key", "alt+3"]),
+            Self::Wayland(_) => run("wtype", &["-M", "alt", "-k", "3", "-m", "alt"]),
+        };
+    }
+
+    pub fn close(&self) {
+        match *self {
+            Self::X11(id) => {
+                // Xvfb has no window manager to translate Alt+F4.
+                let (conn, _) = x11rb::connect(None).unwrap();
+                let atom = |name| conn.intern_atom(false, name).unwrap().reply().unwrap().atom;
+                let close = ClientMessageEvent::new(
+                    32,
+                    id,
+                    atom(b"WM_PROTOCOLS"),
+                    [atom(b"WM_DELETE_WINDOW"), x11rb::CURRENT_TIME, 0, 0, 0],
+                );
+                conn.send_event(false, id, EventMask::NO_EVENT, close)
+                    .unwrap()
+                    .check()
+                    .unwrap();
+            }
+            Self::Wayland(pid) => {
+                // Sway sends xdg_toplevel.close to a native Wayland client.
+                run("swaymsg", &[&format!("[pid={pid}] kill")]);
+            }
+        }
     }
 }

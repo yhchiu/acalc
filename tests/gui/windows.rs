@@ -1,9 +1,21 @@
+use std::mem::size_of;
 use std::ptr::{null, null_mut};
+use std::time::Duration;
 
+use image::RgbImage;
 use windows_sys::core::w;
-use windows_sys::Win32::Foundation::HWND;
+use windows_sys::Win32::Foundation::{HWND, RECT};
+use windows_sys::Win32::Graphics::Gdi::{
+    BitBlt, CreateCompatibleBitmap, CreateCompatibleDC, DeleteDC, DeleteObject, GetDC, GetDIBits,
+    ReleaseDC, SelectObject, BITMAPINFO, BITMAPINFOHEADER, BI_RGB, DIB_RGB_COLORS, SRCCOPY,
+};
+use windows_sys::Win32::UI::Input::KeyboardAndMouse::{
+    SendInput, INPUT, INPUT_0, INPUT_KEYBOARD, KEYBDINPUT, KEYEVENTF_KEYUP, VK_0, VK_1, VK_2, VK_3,
+    VK_ADD, VK_C, VK_CONTROL, VK_MENU, VK_OEM_PLUS,
+};
 use windows_sys::Win32::UI::WindowsAndMessaging::{
-    FindWindowExW, GetWindowThreadProcessId, IsWindowVisible, PostMessageW, WM_CLOSE,
+    FindWindowExW, GetClientRect, GetDesktopWindow, GetForegroundWindow, GetWindowThreadProcessId,
+    IsIconic, IsWindowVisible, PostMessageW, SetForegroundWindow, WM_CLOSE,
 };
 
 pub struct Window(HWND);
@@ -13,6 +25,122 @@ impl Window {
         // SAFETY: WM_CLOSE takes no pointer arguments.
         assert_ne!(unsafe { PostMessageW(self.0, WM_CLOSE, 0, 0) }, 0);
     }
+
+    pub fn capture(&self) -> Option<RgbImage> {
+        let mut rect = RECT::default();
+        // SAFETY: Copy the client area into a compatible bitmap. Deselect the
+        // bitmap before reading it, and release all the GDI handles we own.
+        unsafe {
+            if GetClientRect(self.0, &mut rect) == 0 || rect.right <= 0 || rect.bottom <= 0 {
+                return None;
+            }
+            let (w, h) = (rect.right, rect.bottom);
+            let mut info = BITMAPINFO {
+                bmiHeader: BITMAPINFOHEADER {
+                    biSize: size_of::<BITMAPINFOHEADER>() as u32,
+                    biWidth: w,
+                    biHeight: -h, // top-down
+                    biPlanes: 1,
+                    biBitCount: 32,
+                    biCompression: BI_RGB,
+                    ..Default::default()
+                },
+                ..Default::default()
+            };
+            let mut bytes = vec![0u8; w as usize * h as usize * 4];
+            let source = GetDC(self.0);
+            if source.is_null() {
+                return None;
+            }
+            let copy = CreateCompatibleDC(source);
+            let bitmap = CreateCompatibleBitmap(source, w, h);
+            let mut rows = 0;
+            if !copy.is_null() && !bitmap.is_null() {
+                let previous = SelectObject(copy, bitmap);
+                let copied = BitBlt(copy, 0, 0, w, h, source, 0, 0, SRCCOPY);
+                SelectObject(copy, previous);
+                if copied != 0 {
+                    rows = GetDIBits(
+                        copy,
+                        bitmap,
+                        0,
+                        h as u32,
+                        bytes.as_mut_ptr().cast(),
+                        &mut info,
+                        DIB_RGB_COLORS,
+                    );
+                }
+            }
+            DeleteObject(bitmap);
+            DeleteDC(copy);
+            ReleaseDC(self.0, source);
+            (rows == h).then(|| super::frame::from_bgrx(w as u32, h as u32, &bytes))
+        }
+    }
+
+    fn press(&self, keys: &[u16]) {
+        let events: Vec<_> = keys
+            .iter()
+            .map(|key| (key, 0))
+            .chain(keys.iter().rev().map(|key| (key, KEYEVENTF_KEYUP)))
+            .map(|(&key, flags)| INPUT {
+                r#type: INPUT_KEYBOARD,
+                Anonymous: INPUT_0 {
+                    ki: KEYBDINPUT {
+                        wVk: key,
+                        dwFlags: flags,
+                        ..Default::default()
+                    },
+                },
+            })
+            .collect();
+        // SAFETY: Send only to the focused test window, with a live array of INPUTs.
+        unsafe {
+            assert_eq!(GetForegroundWindow(), self.0, "Calculator lost focus");
+            assert_eq!(
+                SendInput(
+                    events.len() as u32,
+                    events.as_ptr(),
+                    size_of::<INPUT>() as i32
+                ),
+                events.len() as u32
+            );
+        }
+        std::thread::sleep(Duration::from_millis(80));
+    }
+
+    pub fn calculate_and_copy(&self) {
+        // SAFETY: This uses the top-level window found for our child.
+        unsafe {
+            SetForegroundWindow(self.0);
+        }
+        arboard::Clipboard::new().unwrap().clear().unwrap();
+        // On the runner's US layout VK_OEM_PLUS without Shift produces '='.
+        for key in [VK_1, VK_2, VK_ADD, VK_3, VK_0, VK_OEM_PLUS] {
+            self.press(&[key]);
+        }
+        self.press(&[VK_CONTROL, VK_C]);
+    }
+
+    pub fn clipboard(&self) -> Option<String> {
+        arboard::Clipboard::new().ok()?.get_text().ok()
+    }
+
+    pub fn programmer_mode(&self) {
+        self.press(&[VK_MENU, VK_3]);
+    }
+}
+
+pub fn failure_image(pid: u32) -> Option<RgbImage> {
+    if let Some(image) = find(pid).and_then(|window| window.capture()) {
+        return Some(image);
+    }
+    // Capture a whole desktop only on the disposable CI runner.
+    if std::env::var_os("GITHUB_ACTIONS").is_some() {
+        // SAFETY: GetDesktopWindow returns a borrowed handle.
+        return Window(unsafe { GetDesktopWindow() }).capture();
+    }
+    None
 }
 
 pub fn find(pid: u32) -> Option<Window> {
@@ -27,7 +155,7 @@ pub fn find(pid: u32) -> Option<Window> {
                 return None;
             }
             GetWindowThreadProcessId(window, &mut owner);
-            if owner == pid && IsWindowVisible(window) != 0 {
+            if owner == pid && IsWindowVisible(window) != 0 && IsIconic(window) == 0 {
                 return Some(Window(window));
             }
         }

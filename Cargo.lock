@@ -26,6 +26,7 @@ dependencies = [
  "bigdecimal",
  "eframe",
  "egui-winit",
+ "image",
  "num-bigint",
  "num-rational",
  "num-traits",
