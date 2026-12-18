@@ -35,10 +35,42 @@ pub struct CalculatorApp {
 }
 
 pub fn visuals() -> egui::Visuals {
+    use egui::{Rounding, Stroke};
     let mut visuals = egui::Visuals::light();
     visuals.panel_fill = theme::BACKGROUND;
-    visuals.window_fill = theme::BACKGROUND;
+    visuals.window_fill = theme::SURFACE;
+    visuals.faint_bg_color = theme::SURFACE;
     visuals.extreme_bg_color = egui::Color32::WHITE;
+    visuals.override_text_color = None;
+    visuals.hyperlink_color = theme::ACCENT;
+    visuals.selection.bg_fill = theme::ACCENT_SOFT;
+    visuals.selection.stroke = Stroke::new(1.0_f32, theme::ACCENT);
+    visuals.window_rounding = Rounding::same(8.0);
+    visuals.menu_rounding = Rounding::same(6.0);
+    visuals.window_stroke = Stroke::new(1.0_f32, theme::BORDER);
+    visuals.window_shadow.blur = 12.0;
+    visuals.window_shadow.offset = egui::vec2(0.0, 4.0);
+    visuals.popup_shadow.blur = 8.0;
+    visuals.popup_shadow.offset = egui::vec2(0.0, 2.0);
+    let widgets = &mut visuals.widgets;
+    // Panel separators and frames: one light hairline.
+    widgets.noninteractive.bg_stroke = Stroke::new(1.0_f32, theme::BORDER);
+    widgets.noninteractive.fg_stroke.color = theme::TEXT;
+    for (state, fill) in [
+        (&mut widgets.inactive, egui::Color32::WHITE),
+        (&mut widgets.hovered, egui::Color32::from_rgb(247, 247, 247)),
+        (&mut widgets.active, egui::Color32::from_rgb(237, 237, 237)),
+        (&mut widgets.open, egui::Color32::from_rgb(247, 247, 247)),
+    ] {
+        state.rounding = Rounding::same(5.0);
+        state.bg_fill = fill;
+        state.weak_bg_fill = fill;
+        state.bg_stroke = Stroke::new(1.0_f32, theme::BORDER);
+        state.expansion = 0.0;
+    }
+    widgets.inactive.fg_stroke.color = theme::TEXT;
+    widgets.hovered.fg_stroke.color = theme::TEXT;
+    widgets.active.fg_stroke.color = theme::TEXT;
     visuals
 }
 
@@ -173,6 +205,11 @@ impl eframe::App for CalculatorApp {
         let panel = self.session.panel();
         if panel != Panel::None {
             SidePanel::right("side")
+                .frame(
+                    egui::Frame::side_top_panel(&ctx.style())
+                        .fill(theme::SURFACE)
+                        .inner_margin(12.0),
+                )
                 .exact_width(layout::SIDE_PANEL_W)
                 .resizable(false)
                 .show(ctx, |ui| self.side_panel(ui, panel));
@@ -335,20 +372,16 @@ impl CalculatorApp {
                 theme::EXPR_TEXT,
             );
         }
-        let mut value_width = inner.width();
         if memory {
-            let m = painter.layout_no_wrap(
-                "M".to_owned(),
+            painter.text(
+                inner.min,
+                Align2::LEFT_TOP,
+                "M",
                 FontId::proportional(theme::MEMORY_SIZE),
                 theme::MEMORY_TEXT,
             );
-            painter.galley(
-                pos2(inner.min.x, inner.max.y - m.size().y - 4.0),
-                m.clone(),
-                theme::MEMORY_TEXT,
-            );
-            value_width -= m.size().x + 8.0;
         }
+        let value_width = inner.width();
         let color = if error {
             theme::ERROR_TEXT
         } else {
@@ -739,6 +772,10 @@ impl CalculatorApp {
     }
 
     fn side_panel(&mut self, ui: &mut egui::Ui, panel: Panel) {
+        let spacing = ui.spacing_mut();
+        spacing.button_padding = vec2(10.0, 4.0);
+        spacing.interact_size.y = 26.0;
+        spacing.item_spacing.y = 6.0;
         match panel {
             Panel::History => self.history_panel(ui),
             Panel::Units => self.units_panel(ui),
@@ -751,35 +788,40 @@ impl CalculatorApp {
     }
 
     fn history_panel(&mut self, ui: &mut egui::Ui) {
-        ui.heading("History");
-        let rows: Vec<(usize, String)> = self
+        panel_title(ui, "History");
+        let rows: Vec<(usize, String, String)> = self
             .session
             .history()
             .iter()
             .enumerate()
-            .map(|(i, step)| (i, format!("{}  {}", step.expression, step.result_text)))
+            .map(|(i, step)| (i, step.expression.clone(), step.result_text.clone()))
             .collect();
         let mut recall = None;
-        ScrollArea::vertical().show(ui, |ui| {
-            if rows.is_empty() {
-                ui.label("No history yet.");
-            }
-            for (i, line) in &rows {
-                if ui.button(line).clicked() {
-                    recall = Some(*i);
+        let list_height = (ui.available_height() - 40.0).max(60.0);
+        ScrollArea::vertical()
+            .auto_shrink([false, true])
+            .max_height(list_height)
+            .show(ui, |ui| {
+                if rows.is_empty() {
+                    ui.label(RichText::new("No history yet.").color(theme::TEXT_MUTED));
                 }
-            }
-        });
+                for (i, expression, result) in &rows {
+                    if history_row(ui, expression, result) {
+                        recall = Some(*i);
+                    }
+                }
+            });
         if let Some(index) = recall {
             self.session.recall(index);
         }
+        ui.add_space(6.0);
         if ui.button("Clear history").clicked() {
             self.session.apply(Command::ClearHistory);
         }
     }
 
     fn units_panel(&mut self, ui: &mut egui::Ui) {
-        ui.heading("Unit conversion");
+        panel_title(ui, "Unit conversion");
         let (output, focused) = {
             let Some(form) = self.session.unit_form_mut() else {
                 return;
@@ -815,7 +857,7 @@ impl CalculatorApp {
     }
 
     fn date_panel(&mut self, ui: &mut egui::Ui) {
-        ui.heading("Date calculation");
+        panel_title(ui, "Date calculation");
         let mut focused = false;
         let shifted = {
             let Some(form) = self.session.date_form_mut() else {
@@ -868,7 +910,7 @@ impl CalculatorApp {
             Panel::LitersPer100 => "Fuel economy (L/100 km)",
             _ => "Worksheet",
         };
-        ui.heading(title);
+        panel_title(ui, title);
         let mut focused = false;
         {
             let Some(form) = self.session.sheet_mut() else {
@@ -1001,14 +1043,52 @@ fn key(ui: &mut egui::Ui, rect: Rect, label: &str, kind: Kind, enabled: bool) ->
     } else {
         (style.fill, style.text)
     };
+    // Labels grow with the keys when the window is enlarged. Whole-pixel sizes
+    // keep the font atlas from filling with near-duplicate glyphs.
+    let scale = (rect.width() / layout::KEY_W)
+        .min(rect.height() / layout::KEY_H)
+        .clamp(0.85, 1.6);
+    let size = (style.size * scale).round();
     let painter = ui.painter();
     painter.rect(rect, theme::KEY_ROUNDING, fill, style.stroke);
     painter.text(
         rect.center(),
         Align2::CENTER_CENTER,
         label,
-        FontId::proportional(style.size),
+        FontId::proportional(size),
         text,
+    );
+    response.clicked()
+}
+
+/// Title at the top of a side panel.
+fn panel_title(ui: &mut egui::Ui, title: &str) {
+    ui.label(RichText::new(title).size(17.0).color(theme::TEXT));
+    ui.add_space(8.0);
+}
+
+/// One history entry: expression above, result below, both right-aligned.
+fn history_row(ui: &mut egui::Ui, expression: &str, result: &str) -> bool {
+    let size = vec2(ui.available_width(), 48.0);
+    let (rect, response) = ui.allocate_exact_size(size, Sense::click());
+    let painter = ui.painter_at(rect);
+    if response.hovered() {
+        painter.rect_filled(rect, theme::LIST_ROUNDING, theme::ROW_HOVER);
+    }
+    let inner = rect.shrink2(vec2(10.0, 6.0));
+    painter.text(
+        inner.right_top(),
+        Align2::RIGHT_TOP,
+        expression,
+        FontId::proportional(12.0),
+        theme::TEXT_MUTED,
+    );
+    painter.text(
+        inner.right_bottom(),
+        Align2::RIGHT_BOTTOM,
+        result,
+        FontId::proportional(19.0),
+        theme::TEXT,
     );
     response.clicked()
 }
