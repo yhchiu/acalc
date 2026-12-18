@@ -19,6 +19,7 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y \
+            binutils \
             libx11-dev \
             libxcb1-dev \
             libxkbcommon-dev \
@@ -28,5 +29,38 @@ jobs:
             libwayland-dev
       - name: Test
         run: cargo test --locked
+      - name: Install Zig
+        if: runner.os == 'Linux'
+        run: |
+          version=0.17.1
+          curl -fsSL -o "$RUNNER_TEMP/zig.tar.xz" \
+            "https://ziglang.org/download/${version}/zig-x86_64-linux-${version}.tar.xz"
+          tar -C "$RUNNER_TEMP" -xf "$RUNNER_TEMP/zig.tar.xz"
+          echo "$RUNNER_TEMP/zig-x86_64-linux-${version}" >> "$GITHUB_PATH"
+          "$RUNNER_TEMP/zig-x86_64-linux-${version}/zig" version
+      - name: Install cargo-zigbuild
+        if: runner.os == 'Linux'
+        run: cargo install cargo-zigbuild --version 0.25.0 --locked
+      - name: Install the Linux Rust target
+        if: runner.os == 'Linux'
+        run: rustup target add x86_64-unknown-linux-gnu
       - name: Release build
+        if: runner.os != 'Linux'
         run: cargo build --release --locked
+      - name: Release build (glibc 2.27)
+        if: runner.os == 'Linux'
+        run: ./scripts/build-linux-glibc227.sh
+      - name: Verify glibc symbols are at most 2.27
+        if: runner.os == 'Linux'
+        run: |
+          bin=target/x86_64-unknown-linux-gnu/release/acalc
+          echo "GLIBC versions:"
+          objdump -T "$bin" | grep -o 'GLIBC_[0-9.]*' | sort -Vu | tail -10
+          highest=$(objdump -T "$bin" | grep -o 'GLIBC_[0-9.]*' | sort -Vu | tail -1)
+          limit=GLIBC_2.27
+          top=$(printf '%s\n%s\n' "$limit" "$highest" | sort -V | tail -1)
+          if [[ "$top" != "$limit" ]]; then
+            echo "error: $highest is newer than $limit" >&2
+            exit 1
+          fi
+          echo "$highest is <= $limit"

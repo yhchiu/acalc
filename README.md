@@ -4,7 +4,7 @@ Native desktop calculator for Linux, Windows, and macOS. The modes, menus, and k
 
 Standard, Scientific, Statistics, unit conversion, date calculation, and the worksheets use exact decimal arithmetic, so `0.1 + 0.2` displays `0.3`. Programmer mode uses two's-complement integers at 64, 32, 16, and 8 bits.
 
-acalc 是一個原生桌面計算機，模式、選單與按鍵對應 Windows 7 / Server 2012 小算盤。標準、科學、統計、單位換算、日期與工作表使用精確十進位，所以 `0.1 + 0.2` 會顯示 `0.3`。程式設計師模式則是 64/32/16/8 位元的二補數整數。
+acalc 是一個原生桌面計算機，模式、選單與按鍵對應 Windows 7 / Server 2012 小算盤。標準、科學、統計、單位換算、日期與工作表使用精確十進位，所以 `0.1 + 0.2` 會顯示 `0.3`。程式設計師模式則是 64/32/16/8 位元的二補數整數。`scripts/build-linux-glibc227.sh` 可做出只需 glibc 2.27 的 Linux x86_64 執行檔。
 
 ## Build
 
@@ -26,7 +26,28 @@ cargo build --release --locked
 cargo run --release
 ```
 
-Windows and macOS need only the Rust toolchain. `cargo build --release` produces `target/release/acalc` (on Windows, `target/release/acalc.exe`).
+Windows and macOS need only the Rust toolchain. `cargo build --release` produces `target/release/acalc` (on Windows, `target/release/acalc.exe`). That Linux binary is linked against the glibc on the build machine.
+
+### Portable Linux binary (glibc 2.27+)
+
+To build an x86_64 binary that runs on Debian 10+, Ubuntu 18.04/20.04+, and CentOS, Rocky, or AlmaLinux 8+, run:
+
+```sh
+./scripts/build-linux-glibc227.sh
+```
+
+The script checks for `cargo`, `zig`, `cargo-zigbuild`, and the `x86_64-unknown-linux-gnu` Rust target. If one is missing, it prints the install command and stops. It then runs:
+
+```sh
+cargo zigbuild --release --locked --target x86_64-unknown-linux-gnu.2.27
+```
+
+When `objdump` is installed, the script rejects the binary if any `GLIBC_` symbol is newer than 2.27. Outputs:
+
+- `target/x86_64-unknown-linux-gnu/release/acalc`
+- `dist/acalc-linux-x86_64-glibc227.tar.gz`
+
+`dist/` is gitignored. Tested tool versions are Zig 0.17.1 and cargo-zigbuild 0.25.0. Linux CI uses this same build and checks the glibc symbol versions.
 
 The release profile uses fat LTO, a single codegen unit, and stripped symbols. The window uses the glow renderer. Window-position persistence, accesskit, and the wgpu backend are not compiled in, so cold start stays short.
 
