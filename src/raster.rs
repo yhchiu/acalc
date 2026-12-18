@@ -10,6 +10,7 @@
 //! translucent triangles next to opaque ones.
 
 use std::collections::HashMap;
+use std::ops::Range;
 
 use eframe::egui::epaint::textures::{TextureFilter, TexturesDelta};
 use eframe::egui::epaint::{
@@ -260,6 +261,23 @@ impl Edge {
     }
 }
 
+/// Intersect a clipped row with all three edges. At pixel x the inside test
+/// is `at_first + x * a * SUB > 0`. Keep the same top-left bias for shared edges.
+fn row_span(edges: &[Edge; 3], py: i64, mut span: Range<i64>) -> Option<Range<usize>> {
+    for edge in edges {
+        let at_first = edge.at(SUB / 2, py) + edge.bias;
+        if at_first <= 0 {
+            if edge.a <= 0 {
+                return None;
+            }
+            span.start = span.start.max(1 + (-at_first) / (edge.a * SUB));
+        } else if edge.a < 0 {
+            span.end = span.end.min(1 + (at_first - 1) / (-edge.a * SUB));
+        }
+    }
+    (span.start < span.end).then_some(span.start as usize..span.end as usize)
+}
+
 fn fill_triangle(
     target: &mut Target<'_>,
     pixels_per_point: f32,
@@ -299,69 +317,62 @@ fn fill_triangle(
         return;
     }
 
-    // e0 weights v0, e1 weights v1, e2 weights v2.
-    let e0 = Edge::new(p1, p2);
-    let e1 = Edge::new(p2, p0);
-    let e2 = Edge::new(p0, p1);
-
+    // Each edge weights the opposite vertex.
+    let edges = [Edge::new(p1, p2), Edge::new(p2, p0), Edge::new(p0, p1)];
     let c0 = color_f32(v0.color);
     let c1 = color_f32(v1.color);
     let c2 = color_f32(v2.color);
     let flat_color = v0.color == v1.color && v1.color == v2.color;
     let flat_uv = v0.uv == v1.uv && v1.uv == v2.uv;
-    let flat = flat_color && flat_uv;
-    let flat_src = if flat {
-        shade(c0, texture.sample(v0.uv.x, v0.uv.y))
-    } else {
-        [0; 4]
-    };
-    if flat && flat_src == [0; 4] {
+    let texel = flat_uv.then(|| texture.sample(v0.uv.x, v0.uv.y));
+    let solid = texel.filter(|_| flat_color).map(|t| shade(c0, t));
+    if solid == Some([0; 4]) {
         return;
     }
-    let inv_area = 1.0 / area as f32;
 
-    let width = target.width;
-    let step = SUB;
-    let start_x = min_x * SUB + SUB / 2;
+    let inv_area = 1.0 / area as f32;
     for y in min_y..max_y {
         let py = y * SUB + SUB / 2;
-        let mut w0 = e0.at(start_x, py);
-        let mut w1 = e1.at(start_x, py);
-        let mut w2 = e2.at(start_x, py);
-        let row = y as usize * width;
-        for x in min_x..max_x {
-            if w0 + e0.bias > 0 && w1 + e1.bias > 0 && w2 + e2.bias > 0 {
-                let src = if flat {
-                    flat_src
-                } else {
-                    let l0 = w0 as f32 * inv_area;
-                    let l1 = w1 as f32 * inv_area;
-                    let l2 = 1.0 - l0 - l1;
-                    let color = if flat_color {
-                        c0
-                    } else {
-                        let mut c = [0.0; 4];
-                        for i in 0..4 {
-                            c[i] = c0[i] * l0 + c1[i] * l1 + c2[i] * l2;
-                        }
-                        c
-                    };
-                    let (u, v) = if flat_uv {
-                        (v0.uv.x, v0.uv.y)
-                    } else {
-                        (
-                            v0.uv.x * l0 + v1.uv.x * l1 + v2.uv.x * l2,
-                            v0.uv.y * l0 + v1.uv.y * l1 + v2.uv.y * l2,
-                        )
-                    };
-                    shade(color, texture.sample(u, v))
-                };
-                let i = row + x as usize;
-                target.pixels[i] = blend(target.pixels[i], src);
+        let Some(span) = row_span(&edges, py, min_x..max_x) else {
+            continue;
+        };
+        let row = y as usize * target.width;
+        let pixels = &mut target.pixels[row + span.start..row + span.end];
+        if let Some(src) = solid {
+            if src[3] == 255 {
+                pixels.fill(pack([src[0], src[1], src[2]]));
+            } else {
+                for dst in pixels {
+                    *dst = blend(*dst, src);
+                }
             }
-            w0 += e0.a * step;
-            w1 += e1.a * step;
-            w2 += e2.a * step;
+            continue;
+        }
+
+        let px = span.start as i64 * SUB + SUB / 2;
+        let mut w0 = edges[0].at(px, py);
+        let mut w1 = edges[1].at(px, py);
+        for dst in pixels {
+            let l0 = w0 as f32 * inv_area;
+            let l1 = w1 as f32 * inv_area;
+            let l2 = 1.0 - l0 - l1;
+            let color = if flat_color {
+                c0
+            } else {
+                let mut c = [0.0; 4];
+                for i in 0..4 {
+                    c[i] = c0[i] * l0 + c1[i] * l1 + c2[i] * l2;
+                }
+                c
+            };
+            let sample = texel.unwrap_or_else(|| {
+                let u = v0.uv.x * l0 + v1.uv.x * l1 + v2.uv.x * l2;
+                let v = v0.uv.y * l0 + v1.uv.y * l1 + v2.uv.y * l2;
+                texture.sample(u, v)
+            });
+            *dst = blend(*dst, shade(color, sample));
+            w0 += edges[0].a * SUB;
+            w1 += edges[1].a * SUB;
         }
     }
 }
@@ -405,6 +416,70 @@ mod tests {
         };
         painter.paint(&mut target, ppp, Color32::BLACK, prims, &white_texture());
         pixels
+    }
+
+    #[test]
+    fn clipped_spans_match_individual_pixel_center_tests() {
+        // Half-pixel coordinates put horizontal, vertical and sloping edges
+        // on pixel centers. Include thin triangles and off-screen vertices.
+        for points in [
+            [(-5, 1), (19, 1), (1, 17)],
+            [(1, -3), (17, 15), (1, 15)],
+            [(9, -3), (10, 19), (8, 19)],
+            [(3, 1), (17, 5), (-3, 12)],
+        ] {
+            let [a, b, c] = points.map(|(x, y)| (x * SUB / 2, y * SUB / 2));
+            let edges = [Edge::new(a, b), Edge::new(b, c), Edge::new(c, a)];
+            for clip in [0..10, 2..7] {
+                for y in 0..10 {
+                    let py = y * SUB + SUB / 2;
+                    let span = row_span(&edges, py, clip.clone()).unwrap_or_default();
+                    for x in 0..10 {
+                        let px = x * SUB + SUB / 2;
+                        let inside =
+                            clip.contains(&x) && edges.iter().all(|e| e.at(px, py) + e.bias > 0);
+                        assert_eq!(
+                            span.contains(&(x as usize)),
+                            inside,
+                            "{points:?} at {x},{y}"
+                        );
+                    }
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn clipping_preserves_texture_coordinates_across_both_triangles() {
+        let mut painter = Painter::new();
+        let mut textures = TexturesDelta::default();
+        let image = ColorImage {
+            size: [4, 1],
+            pixels: vec![Color32::RED, Color32::GREEN, Color32::BLUE, Color32::WHITE],
+        };
+        textures
+            .set
+            .push((TEX, ImageDelta::full(image, TextureOptions::NEAREST)));
+        let mut mesh = Mesh::with_texture(TEX);
+        mesh.add_rect_with_uv(
+            Rect::from_min_size(pos2(0.0, 0.0), vec2(4.0, 2.0)),
+            Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0)),
+            Color32::WHITE,
+        );
+        let prim = ClippedPrimitive {
+            clip_rect: Rect::from_min_max(pos2(1.0, 0.0), pos2(3.0, 2.0)),
+            primitive: Primitive::Mesh(mesh),
+        };
+        let mut pixels = [0; 8];
+        let mut target = Target {
+            pixels: &mut pixels,
+            width: 4,
+            height: 2,
+        };
+        painter.paint(&mut target, 1.0, Color32::BLACK, &[prim], &textures);
+        for row in pixels.chunks_exact(4) {
+            assert_eq!(row, [0, 0x00ff00, 0x0000ff, 0]);
+        }
     }
 
     #[test]
