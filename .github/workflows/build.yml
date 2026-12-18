@@ -19,9 +19,6 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y \
-            binutils \
-            binutils-mingw-w64-x86-64 \
-            gcc-mingw-w64-x86-64 \
             libx11-dev \
             libxcb1-dev \
             libxkbcommon-dev \
@@ -30,9 +27,31 @@ jobs:
             libegl1-mesa-dev \
             libwayland-dev
       - name: Test
+        env:
+          ACALC_SCREENSHOTS: target/gui-screenshots
         run: cargo test --locked
+      - name: Save Windows startup failure
+        if: failure() && runner.os == 'Windows'
+        uses: actions/upload-artifact@v7
+        with:
+          name: windows-startup-failure
+          path: target/gui-screenshots/*.png
+          if-no-files-found: ignore
+          retention-days: 7
+      - name: Release build
+        if: runner.os != 'Linux'
+        run: cargo build --release --locked
+
+  package:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - name: Install cross-build tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y binutils binutils-mingw-w64-x86-64 gcc-mingw-w64-x86-64
       - name: Install Zig
-        if: runner.os == 'Linux'
         run: |
           version=0.17.1
           curl -fsSL -o "$RUNNER_TEMP/zig.tar.xz" \
@@ -41,19 +60,12 @@ jobs:
           echo "$RUNNER_TEMP/zig-x86_64-linux-${version}" >> "$GITHUB_PATH"
           "$RUNNER_TEMP/zig-x86_64-linux-${version}/zig" version
       - name: Install cargo-zigbuild
-        if: runner.os == 'Linux'
         run: cargo install cargo-zigbuild --version 0.25.0 --locked
       - name: Install the Linux Rust target
-        if: runner.os == 'Linux'
         run: rustup target add x86_64-unknown-linux-gnu
-      - name: Release build
-        if: runner.os != 'Linux'
-        run: cargo build --release --locked
       - name: Release build (glibc 2.27)
-        if: runner.os == 'Linux'
         run: ./scripts/build-linux-glibc227.sh
       - name: Verify glibc symbols are at most 2.27
-        if: runner.os == 'Linux'
         run: |
           bin=target/x86_64-unknown-linux-gnu/release/acalc
           echo "GLIBC versions:"
@@ -67,8 +79,77 @@ jobs:
           fi
           echo "$highest is <= $limit"
       - name: Install the pinned nightly for the Windows 7 build
-        if: runner.os == 'Linux'
         run: rustup toolchain install nightly-2026-12-18 --profile minimal --component rust-src
       - name: Release build (Windows 7+, cross-compiled; checks imported DLLs and functions)
-        if: runner.os == 'Linux'
         run: ./scripts/build-windows.sh
+      - uses: actions/upload-artifact@v7
+        with:
+          name: release-linux
+          path: dist/acalc-linux-x86_64-glibc227.tar.gz
+          if-no-files-found: error
+          retention-days: 1
+      - uses: actions/upload-artifact@v7
+        with:
+          name: release-windows
+          path: dist/acalc-windows-x86_64.exe
+          if-no-files-found: error
+          retention-days: 1
+
+  gui:
+    name: GUI smoke (${{ matrix.desktop }})
+    needs: package
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - desktop: windows
+            runner: windows-latest
+            artifact: release-windows
+          - desktop: x11
+            runner: ubuntu-latest
+            artifact: release-linux
+          - desktop: wayland
+            runner: ubuntu-latest
+            artifact: release-linux
+    runs-on: ${{ matrix.runner }}
+    env:
+      ACALC_SCREENSHOTS: target/gui-screenshots
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: actions/download-artifact@v8
+        with:
+          name: ${{ matrix.artifact }}
+          path: dist
+      - name: Install isolated Linux desktops
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            xvfb xauth xdotool xclip libxkbcommon-x11-0 \
+            sway grim wtype wl-clipboard libwayland-cursor0
+          tar -xzf dist/acalc-linux-x86_64-glibc227.tar.gz -C dist acalc
+      - name: Compile GUI tests
+        run: cargo test --locked --test gui --no-run
+      - name: Test the packaged Windows executable
+        if: runner.os == 'Windows'
+        timeout-minutes: 3
+        shell: pwsh
+        run: |
+          $env:ACALC_TEST_BINARY = (Resolve-Path dist/acalc-windows-x86_64.exe).Path
+          cargo test --locked --test gui -- --include-ignored --test-threads=1
+      - name: Test the packaged Linux executable
+        if: runner.os == 'Linux'
+        timeout-minutes: 3
+        run: |
+          export ACALC_TEST_BINARY="$PWD/dist/acalc"
+          ./scripts/with-linux-display.sh "${{ matrix.desktop }}" \
+            cargo test --locked --test gui -- --include-ignored --test-threads=1
+      - name: Save GUI failure screenshots
+        if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: gui-failure-${{ matrix.desktop }}
+          path: target/gui-screenshots/*.png
+          if-no-files-found: warn
+          retention-days: 7

@@ -14,8 +14,12 @@ fi
 
 runtime=$(mktemp -d)
 export XDG_RUNTIME_DIR="$runtime"
+# shellcheck disable=SC2317  # Invoked by the EXIT trap.
 cleanup() {
-    if [[ -n "${keyboard:-}" ]]; then kill "$keyboard" 2>/dev/null || true; fi
+    if [[ -n "${keyboard:-}" ]]; then
+        kill "$keyboard" 2>/dev/null || true
+        wait "$keyboard" || true
+    fi
     kill "$compositor" 2>/dev/null || true
     wait "$compositor" || true
     rm -rf -- "$runtime"
@@ -32,7 +36,7 @@ WLR_BACKENDS=headless WLR_RENDERER=pixman WLR_LIBINPUT_NO_DEVICES=1 \
 compositor=$!
 trap cleanup EXIT
 
-for attempt in {1..100}; do
+for _ in {1..100}; do
     kill -0 "$compositor"
     for socket in "$runtime"/sway-ipc.*.sock; do
         if [[ -S "$socket" ]]; then export SWAYSOCK="$socket"; fi
@@ -48,7 +52,7 @@ done
 # A headless seat loses its clipboard when the last virtual keyboard detaches.
 wtype -s 600000 &
 keyboard=$!
-for attempt in {1..100}; do
+for _ in {1..100}; do
     if swaymsg -rt get_inputs | grep -q '"keyboard"'; then
         "$@"
         exit 0

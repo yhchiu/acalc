@@ -117,6 +117,38 @@ Set `ACALC_TRACE_STARTUP=1` to print the selected renderer and startup timings t
 - `ACALC_CONTEXT_MS` measures time until the UI context is ready.
 - `ACALC_FIRST_FRAME_MS` measures time until the app starts building its first frame.
 
+## GUI regression and smoke tests
+
+GitHub Actions runs the portable builds on Windows, X11 (Xvfb), and native Wayland (headless Sway with Xwayland disabled). The startup test gives the child process 10 seconds to show its window without input. The smoke test checks the keypad, types `12+30=`, verifies that Ctrl+C copies `42`, and switches to Programmer with Alt+3. It checks the new window dimensions and the distribution of light and dark pixels across the keypad, allowing for font and DPI differences. Both tests request a normal close and require a successful exit within 5 seconds.
+
+To repeat the Linux tests after building the tarball, run the following as a regular user. Each test desktop has its own clipboard.
+
+```sh
+sudo apt-get install xvfb xauth xdotool xclip libxkbcommon-x11-0 \
+  sway grim wtype wl-clipboard libwayland-cursor0
+tar -xzf dist/acalc-linux-x86_64-glibc227.tar.gz -C dist acalc
+(
+  set -e
+  export ACALC_TEST_BINARY="$PWD/dist/acalc"
+  cargo test --locked --test gui --no-run
+  for desktop in x11 wayland; do
+    ACALC_SCREENSHOTS="target/gui-screenshots/$desktop" \
+      ./scripts/with-linux-display.sh "$desktop" \
+      cargo test --locked --test gui -- --include-ignored --test-threads=1
+  done
+)
+```
+
+On Windows, copy the portable executable to `dist` and run PowerShell in an unlocked, disposable desktop session with a US keyboard layout. The smoke test sends keystrokes and replaces the clipboard.
+
+```powershell
+$env:ACALC_TEST_BINARY = (Resolve-Path dist/acalc-windows-x86_64.exe).Path
+$env:ACALC_SCREENSHOTS = "target/gui-screenshots/windows"
+cargo test --locked --test gui -- --include-ignored --test-threads=1
+```
+
+The commands save PNGs in `ACALC_SCREENSHOTS`. On failure, Actions retains available screenshots for seven days in `gui-failure-windows`, `gui-failure-x11`, or `gui-failure-wayland`. Plain `cargo test` also runs the startup test on Windows. The Linux desktop tests and the release smoke test require explicit opt-in.
+
 ## Modes
 
 View menu, or Alt+1 Standard, Alt+2 Scientific, Alt+3 Programmer, Alt+4 Statistics.
