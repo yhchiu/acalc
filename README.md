@@ -67,6 +67,14 @@ View menu, or Alt+1 Standard, Alt+2 Scientific, Alt+3 Programmer, Alt+4 Statisti
 
 History (Ctrl+H) is kept for every mode except Programmer. Click an entry to recall it. Ctrl+Shift+D clears it. Digit grouping is in the View menu.
 
+## Layout and theme
+
+Every mode's keypad is a grid that fills the window, so there is no empty strip beside the keys, and enlarging the window enlarges the keys and their labels. Each mode opens at a size that gives 56 x 40 keys and cannot shrink below 36 x 26 keys.
+
+Programmer mode follows the classic layout: base and word size in the left column, Mod, parentheses, rotate, logic, and shift keys with the A–F digits in the middle, the integer keypad on the right, and the 64 bits as two clickable rows of 32 above them.
+
+The theme is a flat light palette with one blue accent. Colors, font sizes, and corner radii are constants in `src/theme.rs`; the keypad geometry is in `src/layout.rs`. Corner radii stay at 5 px or less, because epaint tessellates larger corners with almost twice the points.
+
 ## Side panels
 
 - Basic (Ctrl+F4) closes the side panel.
