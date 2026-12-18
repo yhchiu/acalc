@@ -2,9 +2,11 @@
 
 use std::time::Instant;
 
+use std::sync::Arc;
+
 use eframe::egui::{
-    self, Align, Button, Color32, ComboBox, Layout, RichText, ScrollArea, SidePanel, TextEdit,
-    TopBottomPanel, Vec2, ViewportCommand,
+    self, pos2, text::LayoutJob, vec2, Align2, ComboBox, FontId, Galley, Painter, Rect, RichText,
+    ScrollArea, Sense, SidePanel, TextEdit, TopBottomPanel, UiBuilder, ViewportCommand,
 };
 
 use acalc::engine::format::{format_number, FormatOpts};
@@ -16,9 +18,12 @@ use acalc::engine::statistics::Stat;
 use acalc::engine::trig::AngleMode;
 use acalc::engine::units::{self, Category};
 
-const KEY_W: f32 = 54.0;
-const KEY_H: f32 = 36.0;
-const GAP: f32 = 4.0;
+use crate::layout::{self, Grid};
+use crate::theme;
+
+const DIGIT_LABELS: [&str; 16] = [
+    "0", "1", "2", "3", "4", "5", "6", "7", "8", "9", "A", "B", "C", "D", "E", "F",
+];
 
 pub struct CalculatorApp {
     session: Session,
@@ -31,9 +36,9 @@ pub struct CalculatorApp {
 
 pub fn visuals() -> egui::Visuals {
     let mut visuals = egui::Visuals::light();
-    visuals.panel_fill = Color32::from_rgb(243, 244, 246);
-    visuals.window_fill = Color32::from_rgb(243, 244, 246);
-    visuals.extreme_bg_color = Color32::WHITE;
+    visuals.panel_fill = theme::BACKGROUND;
+    visuals.window_fill = theme::BACKGROUND;
+    visuals.extreme_bg_color = egui::Color32::WHITE;
     visuals
 }
 
@@ -149,7 +154,13 @@ impl CalculatorApp {
         if first && key == (Mode::Standard, Panel::None) {
             return;
         }
-        ctx.send_viewport_cmd(ViewportCommand::InnerSize(window_size(key.0, key.1)));
+        // Lower the minimum first so a smaller mode can shrink the window.
+        ctx.send_viewport_cmd(ViewportCommand::MinInnerSize(layout::min_window_size(
+            key.0, key.1,
+        )));
+        ctx.send_viewport_cmd(ViewportCommand::InnerSize(layout::window_size(
+            key.0, key.1,
+        )));
     }
 }
 
@@ -162,11 +173,13 @@ impl eframe::App for CalculatorApp {
         let panel = self.session.panel();
         if panel != Panel::None {
             SidePanel::right("side")
-                .exact_width(300.0)
+                .exact_width(layout::SIDE_PANEL_W)
                 .resizable(false)
                 .show(ctx, |ui| self.side_panel(ui, panel));
         }
-        egui::CentralPanel::default().show(ctx, |ui| self.body(ui));
+        egui::CentralPanel::default()
+            .frame(egui::Frame::central_panel(&ctx.style()).inner_margin(layout::MARGIN))
+            .show(ctx, |ui| self.body(ui));
         if self.about {
             self.about_window(ctx);
         }
@@ -252,30 +265,47 @@ impl CalculatorApp {
     }
 
     fn body(&mut self, ui: &mut egui::Ui) {
-        self.draw_display(ui);
-        ui.add_space(6.0);
-        match self.session.mode() {
-            Mode::Standard => self.standard_pad(ui, true),
+        let mode = self.session.mode();
+        let spec = layout::spec(mode);
+        let area = ui.available_rect_before_wrap();
+        let (display, rest) = take_top(area, layout::DISPLAY_H, layout::SECTION_GAP);
+        self.draw_display(ui, display);
+        let (header, keys) = if spec.header > 0.0 {
+            take_top(rest, spec.header, layout::SECTION_GAP)
+        } else {
+            (Rect::NOTHING, rest)
+        };
+        let grid = Grid::fit(keys, spec.groups);
+        match mode {
+            Mode::Standard => self.standard_pad(ui, &grid, 0, [true; 10], true),
             Mode::Scientific => {
-                ui.horizontal_top(|ui| {
-                    self.scientific_pad(ui);
-                    ui.add_space(8.0);
-                    // The parent layout is horizontal, so the standard pad needs its own column.
-                    ui.vertical(|ui| self.standard_pad(ui, true));
-                });
+                let sci = grid.span(0, 0, 4, 1);
+                let angles = Rect::from_x_y_ranges(sci.x_range(), header.y_range());
+                self.angle_row(ui, angles);
+                self.scientific_pad(ui, &grid);
+                self.standard_pad(ui, &grid, grid.first_col(1), [true; 10], true);
             }
-            Mode::Programmer => self.programmer_pad(ui),
-            Mode::Statistics => {
-                ui.horizontal_top(|ui| {
-                    self.statistics_pad(ui);
-                    ui.add_space(8.0);
-                    ui.vertical(|ui| self.standard_pad(ui, true));
+            Mode::Programmer => {
+                self.bit_field(ui, header);
+                self.programmer_pad(ui, &grid);
+                let digits = std::array::from_fn(|d| {
+                    self.session
+                        .programmer()
+                        .map(|p| p.digit_enabled(d as u8))
+                        .unwrap_or(true)
                 });
+                self.standard_pad(ui, &grid, grid.first_col(2), digits, false);
+            }
+            Mode::Statistics => {
+                self.statistics_pad(ui, &grid);
+                self.standard_pad(ui, &grid, grid.first_col(1), [true; 10], true);
             }
         }
+        // Claim the area without adding a widget that could sit above the keys.
+        ui.advance_cursor_after_rect(area);
     }
 
-    fn draw_display(&self, ui: &mut egui::Ui) {
+    fn draw_display(&self, ui: &mut egui::Ui, rect: Rect) {
         let expr = self.session.expression();
         let value = self.session.display();
         let memory = self.session.memory_active();
@@ -283,473 +313,428 @@ impl CalculatorApp {
             value.as_str(),
             "Cannot divide by zero" | "Invalid input" | "Overflow"
         );
-        egui::Frame::none()
-            .fill(Color32::WHITE)
-            .stroke(egui::Stroke::new(1.0_f32, Color32::from_rgb(203, 213, 225)))
-            .inner_margin(10.0)
-            .show(ui, |ui| {
-                // Bound each row. `with_layout` would otherwise claim the whole panel
-                // and push the keypad below the window.
-                let width = ui.available_width();
-                ui.allocate_ui_with_layout(
-                    egui::vec2(width, 18.0),
-                    Layout::right_to_left(Align::Center),
-                    |ui| {
-                        ui.label(
-                            RichText::new(if expr.is_empty() { " " } else { &expr })
-                                .size(13.0)
-                                .color(Color32::from_rgb(100, 116, 139)),
-                        );
-                    },
-                );
-                ui.allocate_ui_with_layout(
-                    egui::vec2(width, 40.0),
-                    Layout::right_to_left(Align::Center),
-                    |ui| {
-                        if memory {
-                            ui.label(RichText::new("M").strong().size(16.0));
-                        }
-                        let mut text = RichText::new(&value).size(32.0).strong();
-                        if error {
-                            text = text.color(Color32::from_rgb(185, 28, 28));
-                        }
-                        ui.add(egui::Label::new(text).wrap_mode(egui::TextWrapMode::Truncate));
-                    },
-                );
-            });
+        let painter = ui.painter_at(rect);
+        painter.rect(
+            rect,
+            theme::DISPLAY_ROUNDING,
+            theme::DISPLAY_FILL,
+            theme::DISPLAY_STROKE,
+        );
+        let inner = rect.shrink2(vec2(12.0, 8.0));
+        if !expr.is_empty() {
+            let galley = fit_text(
+                &painter,
+                &expr,
+                &[theme::EXPR_SIZE],
+                inner.width(),
+                theme::EXPR_TEXT,
+            );
+            painter.galley(
+                pos2(inner.max.x - galley.size().x, inner.min.y),
+                galley,
+                theme::EXPR_TEXT,
+            );
+        }
+        let mut value_width = inner.width();
+        if memory {
+            let m = painter.layout_no_wrap(
+                "M".to_owned(),
+                FontId::proportional(theme::MEMORY_SIZE),
+                theme::MEMORY_TEXT,
+            );
+            painter.galley(
+                pos2(inner.min.x, inner.max.y - m.size().y - 4.0),
+                m.clone(),
+                theme::MEMORY_TEXT,
+            );
+            value_width -= m.size().x + 8.0;
+        }
+        let color = if error {
+            theme::ERROR_TEXT
+        } else {
+            theme::VALUE_TEXT
+        };
+        let sizes: &[f32] = if error {
+            &theme::ERROR_SIZES
+        } else {
+            &theme::VALUE_SIZES
+        };
+        let galley = fit_text(&painter, &value, sizes, value_width, color);
+        painter.galley(
+            pos2(inner.max.x - galley.size().x, inner.max.y - galley.size().y),
+            galley,
+            color,
+        );
     }
 
-    fn standard_pad(&mut self, ui: &mut egui::Ui, extras: bool) {
-        ui.spacing_mut().item_spacing = egui::vec2(GAP, GAP);
-        let w = KEY_W;
-        let h = KEY_H;
-        ui.horizontal(|ui| {
-            for (label, cmd) in [
-                ("MC", Command::MemClear),
-                ("MR", Command::MemRecall),
-                ("MS", Command::MemStore),
-                ("M+", Command::MemAdd),
-                ("M-", Command::MemSub),
-            ] {
-                if key(ui, label, vec2(w, h), Kind::Mem, true) {
-                    self.session.apply(cmd);
-                }
-            }
-        });
-        ui.horizontal(|ui| {
-            for (label, cmd) in [
-                ("<-", Command::Backspace),
-                ("CE", Command::ClearEntry),
-                ("C", Command::Clear),
-                ("±", Command::Negate),
-                ("√", Command::Sqrt),
-            ] {
-                let enabled = extras || !matches!(cmd, Command::Sqrt);
-                if key(ui, label, vec2(w, h), Kind::Mem, enabled) {
-                    self.session.apply(cmd);
-                }
-            }
-        });
-        ui.horizontal_top(|ui| {
-            ui.vertical(|ui| {
-                self.key_row(
-                    ui,
-                    &[
-                        ("7", Command::Digit(7), Kind::Digit),
-                        ("8", Command::Digit(8), Kind::Digit),
-                        ("9", Command::Digit(9), Kind::Digit),
-                        ("/", Command::Div, Kind::Op),
-                    ],
-                );
-                self.key_row(
-                    ui,
-                    &[
-                        ("4", Command::Digit(4), Kind::Digit),
-                        ("5", Command::Digit(5), Kind::Digit),
-                        ("6", Command::Digit(6), Kind::Digit),
-                        ("*", Command::Mul, Kind::Op),
-                    ],
-                );
-                self.key_row(
-                    ui,
-                    &[
-                        ("1", Command::Digit(1), Kind::Digit),
-                        ("2", Command::Digit(2), Kind::Digit),
-                        ("3", Command::Digit(3), Kind::Digit),
-                        ("-", Command::Sub, Kind::Op),
-                    ],
-                );
-                ui.horizontal(|ui| {
-                    if key(ui, "0", vec2(w * 2.0 + GAP, h), Kind::Digit, true) {
-                        self.session.apply(Command::Digit(0));
-                    }
-                    if key(ui, ".", vec2(w, h), Kind::Digit, extras) {
-                        self.session.apply(Command::Dot);
-                    }
-                    if key(ui, "+", vec2(w, h), Kind::Op, true) {
-                        self.session.apply(Command::Add);
-                    }
-                });
-            });
-            ui.vertical(|ui| {
-                if key(ui, "%", vec2(w, h), Kind::Op, extras) {
-                    self.session.apply(Command::Percent);
-                }
-                if key(ui, "1/x", vec2(w, h), Kind::Op, extras) {
-                    self.session.apply(Command::Recip);
-                }
-                if key(ui, "=", vec2(w, h * 2.0 + GAP), Kind::Equal, true) {
-                    self.session.apply(Command::Equals);
-                }
-            });
-        });
-    }
-
-    fn key_row(&mut self, ui: &mut egui::Ui, cells: &[(&str, Command, Kind)]) {
-        ui.horizontal(|ui| {
-            for (label, cmd, kind) in cells {
-                if key(ui, label, vec2(KEY_W, KEY_H), *kind, true) {
+    /// Memory, clear, digits, and arithmetic: five columns starting at `col`.
+    fn standard_pad(
+        &mut self,
+        ui: &mut egui::Ui,
+        grid: &Grid,
+        col: usize,
+        digits: [bool; 10],
+        extras: bool,
+    ) {
+        let c = col;
+        let rows: [[(&str, Command, Kind, bool); 5]; 2] = [
+            [
+                ("MC", Command::MemClear, Kind::Mem, true),
+                ("MR", Command::MemRecall, Kind::Mem, true),
+                ("MS", Command::MemStore, Kind::Mem, true),
+                ("M+", Command::MemAdd, Kind::Mem, true),
+                ("M-", Command::MemSub, Kind::Mem, true),
+            ],
+            [
+                ("<-", Command::Backspace, Kind::Clear, true),
+                ("CE", Command::ClearEntry, Kind::Clear, true),
+                ("C", Command::Clear, Kind::Clear, true),
+                ("±", Command::Negate, Kind::Op, true),
+                ("√", Command::Sqrt, Kind::Op, extras),
+            ],
+        ];
+        for (row, cells) in rows.iter().enumerate() {
+            for (i, (label, cmd, kind, enabled)) in cells.iter().enumerate() {
+                if key(ui, grid.cell(c + i, row), label, *kind, *enabled) {
                     self.session.apply(*cmd);
                 }
             }
-        });
+        }
+        for (row, (first, op_label, op)) in [
+            (7u8, "/", Command::Div),
+            (4, "*", Command::Mul),
+            (1, "-", Command::Sub),
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            for i in 0..3u8 {
+                let d = first + i;
+                let label = DIGIT_LABELS[d as usize];
+                let rect = grid.cell(c + i as usize, row + 2);
+                if key(ui, rect, label, Kind::Digit, digits[d as usize]) {
+                    self.session.apply(Command::Digit(d));
+                }
+            }
+            if key(ui, grid.cell(c + 3, row + 2), op_label, Kind::Op, true) {
+                self.session.apply(op);
+            }
+        }
+        if key(ui, grid.span(c, 5, 2, 1), "0", Kind::Digit, digits[0]) {
+            self.session.apply(Command::Digit(0));
+        }
+        if key(ui, grid.cell(c + 2, 5), ".", Kind::Digit, extras) {
+            self.session.apply(Command::Dot);
+        }
+        if key(ui, grid.cell(c + 3, 5), "+", Kind::Op, true) {
+            self.session.apply(Command::Add);
+        }
+        if key(ui, grid.cell(c + 4, 2), "%", Kind::Op, extras) {
+            self.session.apply(Command::Percent);
+        }
+        if key(ui, grid.cell(c + 4, 3), "1/x", Kind::Op, extras) {
+            self.session.apply(Command::Recip);
+        }
+        if key(ui, grid.span(c + 4, 4, 1, 2), "=", Kind::Equal, true) {
+            self.session.apply(Command::Equals);
+        }
     }
 
-    fn scientific_pad(&mut self, ui: &mut egui::Ui) {
-        ui.vertical(|ui| {
-            ui.horizontal(|ui| {
-                angle_button(ui, &mut self.session, "Degrees", AngleMode::Degrees);
-                angle_button(ui, &mut self.session, "Radians", AngleMode::Radians);
-                angle_button(ui, &mut self.session, "Grads", AngleMode::Grads);
-            });
-            ui.add_space(4.0);
-            let grid = [
-                [
-                    ("Inv", Command::ToggleInv, true),
-                    ("Hyp", Command::ToggleHyp, true),
-                    ("F-E", Command::ToggleFe, true),
-                    ("π", Command::Pi, false),
-                ],
-                [
-                    ("sin", Command::Sin, false),
-                    ("cos", Command::Cos, false),
-                    ("tan", Command::Tan, false),
-                    ("ln", Command::Ln, false),
-                ],
-                [
-                    ("sinh", Command::Sinh, false),
-                    ("cosh", Command::Cosh, false),
-                    ("tanh", Command::Tanh, false),
-                    ("log", Command::Log, false),
-                ],
-                [
-                    ("x²", Command::Square, false),
-                    ("x³", Command::Cube, false),
-                    ("x^y", Command::Pow, false),
-                    ("y√x", Command::YRoot, false),
-                ],
-                [
-                    ("10^x", Command::TenPow, false),
-                    ("n!", Command::Fact, false),
-                    ("Mod", Command::Mod, false),
-                    ("Exp", Command::Exp, false),
-                ],
-                [
-                    ("dms", Command::Dms, false),
-                    ("Int", Command::Int, false),
-                    ("(", Command::LParen, false),
-                    (")", Command::RParen, false),
-                ],
-            ];
-            for row in grid {
-                ui.horizontal(|ui| {
-                    for (label, cmd, toggle) in row {
-                        let on = toggle
-                            && match cmd {
-                                Command::ToggleInv => self.session.inv(),
-                                Command::ToggleHyp => self.session.hyp(),
-                                Command::ToggleFe => self.session.fe(),
-                                _ => false,
-                            };
-                        let kind = if on { Kind::Equal } else { Kind::Op };
-                        if key(ui, label, vec2(KEY_W, KEY_H), kind, true) {
-                            self.session.apply(cmd);
-                        }
+    fn angle_row(&mut self, ui: &mut egui::Ui, rect: Rect) {
+        segment_track(ui, rect);
+        for (i, (label, angle, cmd)) in [
+            ("Degrees", AngleMode::Degrees, Command::Degrees),
+            ("Radians", AngleMode::Radians, Command::Radians),
+            ("Grads", AngleMode::Grads, Command::Grads),
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            let cell = layout::split_h(rect.shrink(2.0), 3, i, 2.0);
+            if choice(ui, cell, label, self.session.angle() == angle) {
+                self.session.apply(cmd);
+            }
+        }
+    }
+
+    fn scientific_pad(&mut self, ui: &mut egui::Ui, grid: &Grid) {
+        let rows = [
+            [
+                ("Inv", Command::ToggleInv),
+                ("Hyp", Command::ToggleHyp),
+                ("F-E", Command::ToggleFe),
+                ("π", Command::Pi),
+            ],
+            [
+                ("sin", Command::Sin),
+                ("cos", Command::Cos),
+                ("tan", Command::Tan),
+                ("ln", Command::Ln),
+            ],
+            [
+                ("sinh", Command::Sinh),
+                ("cosh", Command::Cosh),
+                ("tanh", Command::Tanh),
+                ("log", Command::Log),
+            ],
+            [
+                ("x²", Command::Square),
+                ("x³", Command::Cube),
+                ("x^y", Command::Pow),
+                ("y√x", Command::YRoot),
+            ],
+            [
+                ("10^x", Command::TenPow),
+                ("n!", Command::Fact),
+                ("Mod", Command::Mod),
+                ("Exp", Command::Exp),
+            ],
+            [
+                ("dms", Command::Dms),
+                ("Int", Command::Int),
+                ("(", Command::LParen),
+                (")", Command::RParen),
+            ],
+        ];
+        for (row, cells) in rows.into_iter().enumerate() {
+            for (col, (label, cmd)) in cells.into_iter().enumerate() {
+                let kind = match cmd {
+                    Command::ToggleInv => toggle(self.session.inv()),
+                    Command::ToggleHyp => toggle(self.session.hyp()),
+                    Command::ToggleFe => toggle(self.session.fe()),
+                    _ => Kind::Func,
+                };
+                if key(ui, grid.cell(col, row), label, kind, true) {
+                    self.session.apply(cmd);
+                }
+            }
+        }
+    }
+
+    /// Base and word size (group 0), logic keys and hex digits (group 1).
+    fn programmer_pad(&mut self, ui: &mut egui::Ui, grid: &Grid) {
+        let bases = grid.span(0, 0, 1, 3);
+        segment_track(ui, bases);
+        for (i, (label, base, cmd)) in [
+            ("Hex", IntBase::Hex, Command::Hex),
+            ("Dec", IntBase::Dec, Command::Dec),
+            ("Oct", IntBase::Oct, Command::Oct),
+            ("Bin", IntBase::Bin, Command::Bin),
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            let cell = layout::split_v(bases.shrink(2.0), 4, i, 2.0);
+            if choice(ui, cell, label, self.session.int_base() == base) {
+                self.session.apply(cmd);
+            }
+        }
+        let words = grid.span(0, 3, 1, 3);
+        segment_track(ui, words);
+        for (i, (label, word, cmd)) in [
+            ("Qword", WordSize::Qword, Command::Qword),
+            ("Dword", WordSize::Dword, Command::Dword),
+            ("Word", WordSize::Word, Command::Word),
+            ("Byte", WordSize::Byte, Command::Byte),
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            let cell = layout::split_v(words.shrink(2.0), 4, i, 2.0);
+            if choice(ui, cell, label, self.session.word_size() == word) {
+                self.session.apply(cmd);
+            }
+        }
+
+        let c = grid.first_col(1);
+        if key(ui, grid.span(c, 0, 2, 1), "Mod", Kind::Func, true) {
+            self.session.apply(Command::Mod);
+        }
+        let pairs = [
+            (("(", Command::LParen), (")", Command::RParen)),
+            (("RoL", Command::Rol), ("RoR", Command::Ror)),
+            (("Or", Command::Or), ("Xor", Command::Xor)),
+            (("Lsh", Command::Lsh), ("Rsh", Command::Rsh)),
+            (("Not", Command::Not), ("And", Command::And)),
+        ];
+        for (i, ((a, a_cmd), (b, b_cmd))) in pairs.into_iter().enumerate() {
+            if key(ui, grid.cell(c, i + 1), a, Kind::Func, true) {
+                self.session.apply(a_cmd);
+            }
+            if key(ui, grid.cell(c + 1, i + 1), b, Kind::Func, true) {
+                self.session.apply(b_cmd);
+            }
+        }
+        for (row, digit) in (10u8..16).enumerate() {
+            let enabled = self
+                .session
+                .programmer()
+                .map(|p| p.digit_enabled(digit))
+                .unwrap_or(false);
+            let label = DIGIT_LABELS[digit as usize];
+            if key(ui, grid.cell(c + 2, row), label, Kind::Digit, enabled) {
+                self.session.apply(Command::Digit(digit));
+            }
+        }
+    }
+
+    /// Two rows of 32 bits, most significant first, grouped by nibble.
+    fn bit_field(&mut self, ui: &mut egui::Ui, rect: Rect) {
+        let selected = self.session.selected_bit();
+        let Some(calc) = self.session.programmer() else {
+            return;
+        };
+        let mut bits = [(false, false); 64];
+        for (index, bit) in bits.iter_mut().enumerate() {
+            *bit = (calc.bit(index as u32), calc.bit_enabled(index as u32));
+        }
+        let painter = ui.painter_at(rect);
+        let nibble_gap = 8.0;
+        let cell_w = (rect.width() - 7.0 * nibble_gap) / 32.0;
+        let font = FontId::monospace(theme::BIT_SIZE);
+        let caption = FontId::proportional(theme::BIT_CAPTION_SIZE);
+        let mut toggled = None;
+        for band in 0..2 {
+            let top = rect.min.y
+                + band as f32 * (layout::BIT_ROW_H + layout::BIT_CAPTION_H + layout::GAP);
+            for slot in 0..32 {
+                let index = 63 - (band * 32 + slot);
+                let x = rect.min.x + slot as f32 * cell_w + (slot / 4) as f32 * nibble_gap;
+                let cell = Rect::from_min_size(pos2(x, top), vec2(cell_w, layout::BIT_ROW_H));
+                let (on, enabled) = bits[index];
+                let sense = if enabled {
+                    Sense::click()
+                } else {
+                    Sense::hover()
+                };
+                let response = ui.interact(cell, ui.id().with(("bit", index)), sense);
+                if enabled && response.hovered() {
+                    painter.rect_filled(cell, theme::BIT_ROUNDING, theme::BIT_HOVER);
+                }
+                let color = match (enabled, on) {
+                    (false, _) => theme::BIT_DISABLED,
+                    (true, true) => theme::BIT_ON,
+                    (true, false) => theme::BIT_OFF,
+                };
+                painter.text(
+                    cell.center(),
+                    Align2::CENTER_CENTER,
+                    if on { "1" } else { "0" },
+                    font.clone(),
+                    color,
+                );
+                if selected as usize == index {
+                    let bar = Rect::from_min_max(
+                        pos2(cell.min.x + 1.0, cell.max.y - 2.0),
+                        pos2(cell.max.x - 1.0, cell.max.y),
+                    );
+                    painter.rect_filled(bar, 1.0, theme::ACCENT);
+                }
+                if response.clicked() {
+                    toggled = Some(index as u32);
+                }
+                // Caption the first bit of each byte and the last bit of the row.
+                let caption_text = if slot % 8 == 0 {
+                    Some((index, Align2::LEFT_TOP, cell.left_bottom()))
+                } else if slot == 31 {
+                    Some((index, Align2::RIGHT_TOP, cell.right_bottom()))
+                } else {
+                    None
+                };
+                if let Some((n, align, pos)) = caption_text {
+                    painter.text(
+                        pos,
+                        align,
+                        n.to_string(),
+                        caption.clone(),
+                        theme::CAPTION_TEXT,
+                    );
+                }
+            }
+        }
+        if let Some(index) = toggled {
+            self.session.toggle_bit(index);
+        }
+    }
+
+    /// Data list and statistics keys: three columns at the left of the grid.
+    fn statistics_pad(&mut self, ui: &mut egui::Ui, grid: &Grid) {
+        let list = grid.span(0, 0, 3, 2);
+        self.data_list(ui, list);
+        if key(ui, grid.span(0, 2, 2, 1), "Add", Kind::Equal, true) {
+            self.session.apply(Command::AddDatum);
+        }
+        if key(ui, grid.cell(2, 2), "CAD", Kind::Clear, true) {
+            self.session.apply(Command::ClearData);
+        }
+        for (col, (label, stat)) in [
+            ("n", Stat::Count),
+            ("avg", Stat::Mean),
+            ("avg²", Stat::MeanSquare),
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            if key(ui, grid.cell(col, 3), label, Kind::Func, true) {
+                self.session.apply(Command::Stat(stat));
+            }
+        }
+        let pairs = [
+            [("Σx", Stat::Sum), ("Σx²", Stat::SumSquare)],
+            [("σn", Stat::PopStdDev), ("σn-1", Stat::SampleStdDev)],
+        ];
+        for (row, pair) in pairs.into_iter().enumerate() {
+            let band = grid.span(0, row + 4, 3, 1);
+            for (i, (label, stat)) in pair.into_iter().enumerate() {
+                let rect = layout::split_h(band, 2, i, layout::GAP);
+                if key(ui, rect, label, Kind::Func, true) {
+                    self.session.apply(Command::Stat(stat));
+                }
+            }
+        }
+    }
+
+    fn data_list(&mut self, ui: &mut egui::Ui, rect: Rect) {
+        let grouping = self.session.grouping();
+        let lines: Vec<String> = self
+            .session
+            .statistics()
+            .map(|s| {
+                s.data()
+                    .iter()
+                    .map(|n| {
+                        format_number(
+                            n,
+                            FormatOpts {
+                                sig_digits: 16,
+                                grouping,
+                                scientific: false,
+                            },
+                        )
+                    })
+                    .collect()
+            })
+            .unwrap_or_default();
+        ui.painter().rect(
+            rect,
+            theme::LIST_ROUNDING,
+            theme::LIST_FILL,
+            theme::LIST_STROKE,
+        );
+        ui.allocate_new_ui(UiBuilder::new().max_rect(rect.shrink(6.0)), |ui| {
+            ui.label(
+                RichText::new(format!("Data ({})", lines.len()))
+                    .size(12.0)
+                    .color(theme::CAPTION_TEXT),
+            );
+            ScrollArea::vertical()
+                .auto_shrink([false, false])
+                .stick_to_bottom(true)
+                .show(ui, |ui| {
+                    for (i, line) in lines.iter().enumerate() {
+                        ui.label(RichText::new(format!("{:>3}  {line}", i + 1)).monospace());
                     }
                 });
-            }
-        });
-    }
-
-    fn programmer_pad(&mut self, ui: &mut egui::Ui) {
-        ui.vertical(|ui| {
-            ui.horizontal(|ui| {
-                for (label, base) in [
-                    ("Hex", IntBase::Hex),
-                    ("Dec", IntBase::Dec),
-                    ("Oct", IntBase::Oct),
-                    ("Bin", IntBase::Bin),
-                ] {
-                    if ui
-                        .selectable_label(self.session.int_base() == base, label)
-                        .clicked()
-                    {
-                        let cmd = match base {
-                            IntBase::Hex => Command::Hex,
-                            IntBase::Dec => Command::Dec,
-                            IntBase::Oct => Command::Oct,
-                            IntBase::Bin => Command::Bin,
-                        };
-                        self.session.apply(cmd);
-                    }
-                }
-            });
-            ui.horizontal(|ui| {
-                for (label, word) in [
-                    ("Qword", WordSize::Qword),
-                    ("Dword", WordSize::Dword),
-                    ("Word", WordSize::Word),
-                    ("Byte", WordSize::Byte),
-                ] {
-                    if ui
-                        .selectable_label(self.session.word_size() == word, label)
-                        .clicked()
-                    {
-                        let cmd = match word {
-                            WordSize::Qword => Command::Qword,
-                            WordSize::Dword => Command::Dword,
-                            WordSize::Word => Command::Word,
-                            WordSize::Byte => Command::Byte,
-                        };
-                        self.session.apply(cmd);
-                    }
-                }
-            });
-            self.bit_grid(ui);
-            ui.add_space(4.0);
-            ui.horizontal_wrapped(|ui| {
-                for (label, cmd) in [
-                    ("And", Command::And),
-                    ("Or", Command::Or),
-                    ("Xor", Command::Xor),
-                    ("Not", Command::Not),
-                    ("Lsh", Command::Lsh),
-                    ("Rsh", Command::Rsh),
-                    ("RoL", Command::Rol),
-                    ("RoR", Command::Ror),
-                    ("Mod", Command::Mod),
-                ] {
-                    if key(ui, label, vec2(KEY_W, KEY_H), Kind::Op, true) {
-                        self.session.apply(cmd);
-                    }
-                }
-            });
-            ui.horizontal(|ui| {
-                for digit in 10..16 {
-                    let label = char::from_digit(digit, 16).unwrap().to_ascii_uppercase();
-                    let enabled = self
-                        .session
-                        .programmer()
-                        .map(|p| p.digit_enabled(digit as u8))
-                        .unwrap_or(false);
-                    if key(
-                        ui,
-                        &label.to_string(),
-                        vec2(KEY_W, KEY_H),
-                        Kind::Digit,
-                        enabled,
-                    ) {
-                        self.session.apply(Command::Digit(digit as u8));
-                    }
-                }
-            });
-            self.integer_pad(ui);
-        });
-    }
-
-    fn bit_grid(&mut self, ui: &mut egui::Ui) {
-        let selected = self.session.selected_bit();
-        for row in 0..4 {
-            ui.horizontal(|ui| {
-                ui.spacing_mut().item_spacing = egui::vec2(2.0, 2.0);
-                for col in 0..16 {
-                    if col > 0 && col % 4 == 0 {
-                        ui.add_space(6.0);
-                    }
-                    let index = 63 - (row * 16 + col);
-                    let (on, enabled) = self
-                        .session
-                        .programmer()
-                        .map(|p| (p.bit(index), p.bit_enabled(index)))
-                        .unwrap_or((false, false));
-                    let fill = if !enabled {
-                        Color32::from_rgb(226, 232, 240)
-                    } else if on {
-                        Color32::from_rgb(37, 99, 235)
-                    } else {
-                        Color32::WHITE
-                    };
-                    let fg = if on && enabled {
-                        Color32::WHITE
-                    } else {
-                        Color32::from_rgb(15, 23, 42)
-                    };
-                    let label = if selected == index { "•" } else { " " };
-                    let button = Button::new(RichText::new(label).size(10.0).color(fg))
-                        .fill(fill)
-                        .min_size(vec2(16.0, 16.0));
-                    if ui.add_enabled(enabled, button).clicked() {
-                        self.session.toggle_bit(index);
-                    }
-                }
-            });
-        }
-    }
-
-    fn integer_pad(&mut self, ui: &mut egui::Ui) {
-        ui.spacing_mut().item_spacing = egui::vec2(GAP, GAP);
-        ui.horizontal(|ui| {
-            for (label, cmd) in [
-                ("MC", Command::MemClear),
-                ("MR", Command::MemRecall),
-                ("MS", Command::MemStore),
-                ("M+", Command::MemAdd),
-                ("M-", Command::MemSub),
-            ] {
-                if key(ui, label, vec2(KEY_W, KEY_H), Kind::Mem, true) {
-                    self.session.apply(cmd);
-                }
-            }
-        });
-        let digit_ok = |app: &Self, d: u8| {
-            app.session
-                .programmer()
-                .map(|p| p.digit_enabled(d))
-                .unwrap_or(true)
-        };
-        for spec in [[7, 8, 9], [4, 5, 6], [1, 2, 3]] {
-            ui.horizontal(|ui| {
-                for d in spec {
-                    let enabled = digit_ok(self, d);
-                    if key(ui, &d.to_string(), vec2(KEY_W, KEY_H), Kind::Digit, enabled) {
-                        self.session.apply(Command::Digit(d));
-                    }
-                }
-                let (label, cmd) = match spec[0] {
-                    7 => ("/", Command::Div),
-                    4 => ("*", Command::Mul),
-                    _ => ("-", Command::Sub),
-                };
-                if key(ui, label, vec2(KEY_W, KEY_H), Kind::Op, true) {
-                    self.session.apply(cmd);
-                }
-            });
-        }
-        ui.horizontal(|ui| {
-            let zero_ok = digit_ok(self, 0);
-            if key(
-                ui,
-                "0",
-                vec2(KEY_W * 2.0 + GAP, KEY_H),
-                Kind::Digit,
-                zero_ok,
-            ) {
-                self.session.apply(Command::Digit(0));
-            }
-            if key(ui, ".", vec2(KEY_W, KEY_H), Kind::Digit, false) {}
-            if key(ui, "+", vec2(KEY_W, KEY_H), Kind::Op, true) {
-                self.session.apply(Command::Add);
-            }
-        });
-        ui.horizontal(|ui| {
-            if key(ui, "(", vec2(KEY_W, KEY_H), Kind::Op, true) {
-                self.session.apply(Command::LParen);
-            }
-            if key(ui, ")", vec2(KEY_W, KEY_H), Kind::Op, true) {
-                self.session.apply(Command::RParen);
-            }
-            if key(ui, "=", vec2(KEY_W * 2.0 + GAP, KEY_H), Kind::Equal, true) {
-                self.session.apply(Command::Equals);
-            }
-        });
-        ui.horizontal(|ui| {
-            for (label, cmd) in [
-                ("<-", Command::Backspace),
-                ("CE", Command::ClearEntry),
-                ("C", Command::Clear),
-                ("±", Command::Negate),
-            ] {
-                if key(ui, label, vec2(KEY_W, KEY_H), Kind::Mem, true) {
-                    self.session.apply(cmd);
-                }
-            }
-        });
-    }
-
-    fn statistics_pad(&mut self, ui: &mut egui::Ui) {
-        ui.vertical(|ui| {
-            ui.horizontal(|ui| {
-                if key(ui, "Add", vec2(KEY_W * 2.0, KEY_H), Kind::Equal, true) {
-                    self.session.apply(Command::AddDatum);
-                }
-                if key(ui, "CAD", vec2(KEY_W, KEY_H), Kind::Mem, true) {
-                    self.session.apply(Command::ClearData);
-                }
-            });
-            ui.horizontal(|ui| {
-                for (label, stat) in [
-                    ("n", Stat::Count),
-                    ("avg", Stat::Mean),
-                    ("avg²", Stat::MeanSquare),
-                ] {
-                    if key(ui, label, vec2(KEY_W, KEY_H), Kind::Op, true) {
-                        self.session.apply(Command::Stat(stat));
-                    }
-                }
-            });
-            ui.horizontal(|ui| {
-                for (label, stat) in [("Σx", Stat::Sum), ("Σx²", Stat::SumSquare)] {
-                    if key(ui, label, vec2(KEY_W, KEY_H), Kind::Op, true) {
-                        self.session.apply(Command::Stat(stat));
-                    }
-                }
-            });
-            ui.horizontal(|ui| {
-                for (label, stat) in [("σn", Stat::PopStdDev), ("σn-1", Stat::SampleStdDev)] {
-                    if key(ui, label, vec2(KEY_W + 8.0, KEY_H), Kind::Op, true) {
-                        self.session.apply(Command::Stat(stat));
-                    }
-                }
-            });
-            ui.label("Data");
-            let grouping = self.session.grouping();
-            let lines: Vec<String> = self
-                .session
-                .statistics()
-                .map(|s| {
-                    s.data()
-                        .iter()
-                        .map(|n| {
-                            format_number(
-                                n,
-                                FormatOpts {
-                                    sig_digits: 16,
-                                    grouping,
-                                    scientific: false,
-                                },
-                            )
-                        })
-                        .collect()
-                })
-                .unwrap_or_default();
-            ScrollArea::vertical().max_height(180.0).show(ui, |ui| {
-                if lines.is_empty() {
-                    ui.label("Empty");
-                }
-                for (i, line) in lines.iter().enumerate() {
-                    ui.label(format!("{:>3}  {line}", i + 1));
-                }
-            });
         });
     }
 
@@ -934,52 +919,137 @@ impl CalculatorApp {
     }
 }
 
-fn angle_button(ui: &mut egui::Ui, session: &mut Session, label: &str, angle: AngleMode) {
-    if ui
-        .selectable_label(session.angle() == angle, label)
-        .clicked()
-    {
-        let cmd = match angle {
-            AngleMode::Degrees => Command::Degrees,
-            AngleMode::Radians => Command::Radians,
-            AngleMode::Grads => Command::Grads,
-        };
-        session.apply(cmd);
+/// Split `rect` into a band of height `h` at the top and the rest below `gap`.
+fn take_top(rect: Rect, h: f32, gap: f32) -> (Rect, Rect) {
+    let top = Rect::from_min_size(rect.min, vec2(rect.width(), h));
+    let rest = Rect::from_min_max(pos2(rect.min.x, rect.min.y + h + gap), rect.max);
+    (top, rest)
+}
+
+/// Lay out `text` at the first size in `sizes` that fits `max_width`.
+/// If none fits, the last size is cut short with an ellipsis.
+fn fit_text(
+    painter: &Painter,
+    text: &str,
+    sizes: &[f32],
+    max_width: f32,
+    color: egui::Color32,
+) -> Arc<Galley> {
+    for &size in sizes {
+        let galley = painter.layout_no_wrap(text.to_owned(), FontId::proportional(size), color);
+        if galley.size().x <= max_width {
+            return galley;
+        }
     }
+    let size = sizes.last().copied().unwrap_or(14.0);
+    let mut job = LayoutJob::simple_singleline(text.to_owned(), FontId::proportional(size), color);
+    job.wrap.max_width = max_width.max(1.0);
+    job.wrap.max_rows = 1;
+    job.wrap.break_anywhere = true;
+    job.wrap.overflow_character = Some('…');
+    painter.layout_job(job)
 }
 
 #[derive(Clone, Copy)]
 enum Kind {
     Digit,
     Op,
+    Func,
     Mem,
+    Clear,
     Equal,
+    Toggled,
 }
 
-fn key(ui: &mut egui::Ui, label: &str, size: Vec2, kind: Kind, enabled: bool) -> bool {
-    let (fill, color) = match kind {
-        Kind::Digit => (Color32::WHITE, Color32::from_rgb(15, 23, 42)),
-        Kind::Op => (
-            Color32::from_rgb(226, 232, 240),
-            Color32::from_rgb(15, 23, 42),
-        ),
-        Kind::Mem => (
-            Color32::from_rgb(241, 245, 249),
-            Color32::from_rgb(51, 65, 85),
-        ),
-        Kind::Equal => (Color32::from_rgb(37, 99, 235), Color32::WHITE),
+fn toggle(on: bool) -> Kind {
+    if on {
+        Kind::Toggled
+    } else {
+        Kind::Func
+    }
+}
+
+fn key_style(kind: Kind) -> theme::KeyStyle {
+    match kind {
+        Kind::Digit => theme::DIGIT,
+        Kind::Op => theme::OPERATOR,
+        Kind::Func => theme::FUNCTION,
+        Kind::Mem => theme::MEMORY,
+        Kind::Clear => theme::CLEAR,
+        Kind::Equal => theme::EQUAL,
+        Kind::Toggled => theme::TOGGLED,
+    }
+}
+
+/// One keypad key painted into `rect`. Returns true when clicked.
+fn key(ui: &mut egui::Ui, rect: Rect, label: &str, kind: Kind, enabled: bool) -> bool {
+    // Hex "C" and Clear "C" share a label, so digits get their own id space.
+    let id = ui.id().with(("key", label, matches!(kind, Kind::Digit)));
+    let sense = if enabled {
+        Sense::click()
+    } else {
+        Sense::hover()
     };
-    let widget = Button::new(RichText::new(label).size(15.0).color(color))
-        .fill(fill)
-        .stroke(egui::Stroke::new(1.0_f32, Color32::from_rgb(203, 213, 225)))
-        .min_size(size);
-    ui.add_enabled_ui(enabled, |ui| ui.add_sized(size, widget))
-        .inner
-        .clicked()
+    let response = ui.interact(rect, id, sense);
+    let style = key_style(kind);
+    let (fill, text) = if !enabled {
+        (style.fill, theme::DISABLED_TEXT)
+    } else if response.is_pointer_button_down_on() {
+        (style.pressed, style.text)
+    } else if response.hovered() {
+        (style.hover, style.text)
+    } else {
+        (style.fill, style.text)
+    };
+    let painter = ui.painter();
+    painter.rect(rect, theme::KEY_ROUNDING, fill, style.stroke);
+    painter.text(
+        rect.center(),
+        Align2::CENTER_CENTER,
+        label,
+        FontId::proportional(style.size),
+        text,
+    );
+    response.clicked()
 }
 
-fn vec2(x: f32, y: f32) -> Vec2 {
-    egui::vec2(x, y)
+/// Background for a group of `choice` items.
+fn segment_track(ui: &egui::Ui, rect: Rect) {
+    ui.painter().rect(
+        rect,
+        theme::CHOICE_ROUNDING,
+        theme::TRACK_FILL,
+        theme::TRACK_STROKE,
+    );
+}
+
+/// One option of a segmented selector. Returns true when clicked.
+fn choice(ui: &mut egui::Ui, rect: Rect, label: &str, selected: bool) -> bool {
+    let response = ui.interact(rect, ui.id().with(("choice", label)), Sense::click());
+    let painter = ui.painter();
+    if selected {
+        painter.rect(
+            rect,
+            theme::CHOICE_ROUNDING,
+            theme::CHOICE_ON_FILL,
+            theme::CHOICE_ON_STROKE,
+        );
+    } else if response.hovered() {
+        painter.rect_filled(rect, theme::CHOICE_ROUNDING, theme::CHOICE_HOVER);
+    }
+    let color = if selected {
+        theme::CHOICE_ON_TEXT
+    } else {
+        theme::CHOICE_TEXT
+    };
+    painter.text(
+        rect.center(),
+        Align2::CENTER_CENTER,
+        label,
+        FontId::proportional(theme::CHOICE_SIZE),
+        color,
+    );
+    response.clicked()
 }
 
 fn combo_index(ui: &mut egui::Ui, id: &str, caption: &str, names: &[&str], index: &mut usize) {
@@ -1109,15 +1179,4 @@ fn is_global(cmd: Command) -> bool {
 
 fn read_clipboard() -> Option<String> {
     arboard::Clipboard::new().ok()?.get_text().ok()
-}
-
-fn window_size(mode: Mode, panel: Panel) -> Vec2 {
-    let (w, h) = match mode {
-        Mode::Standard => (360.0, 384.0),
-        Mode::Scientific => (580.0, 408.0),
-        Mode::Programmer => (620.0, 640.0),
-        Mode::Statistics => (640.0, 460.0),
-    };
-    let extra = if panel == Panel::None { 0.0 } else { 320.0 };
-    vec2(w + extra, h)
 }

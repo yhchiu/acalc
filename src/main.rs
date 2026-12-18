@@ -3,6 +3,8 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 mod app;
+mod layout;
+mod theme;
 
 use std::time::Instant;
 
@@ -12,10 +14,12 @@ fn main() -> eframe::Result<()> {
     let started = Instant::now();
     // Only the standard keypad is built here. Other modes stay unloaded.
     let session = acalc::engine::session::Session::new();
+    let mode = acalc::engine::keymap::Mode::Standard;
+    let panel = acalc::engine::keymap::Panel::None;
     let viewport = egui::ViewportBuilder::default()
         .with_title("Calculator")
-        .with_inner_size([360.0, 384.0])
-        .with_min_inner_size([300.0, 300.0])
+        .with_inner_size(layout::window_size(mode, panel))
+        .with_min_inner_size(layout::min_window_size(mode, panel))
         .with_resizable(true)
         .with_icon(egui::IconData::default());
     let options = eframe::NativeOptions {
