@@ -6,6 +6,8 @@ Standard, Scientific, Statistics, unit conversion, date calculation, and the wor
 
 acalc 是一個原生桌面計算機，模式、選單與按鍵對應 Windows 7 / Server 2012 小算盤。標準、科學、統計、單位換算、日期與工作表使用精確十進位，所以 `0.1 + 0.2` 會顯示 `0.3`。程式設計師模式則是 64/32/16/8 位元的二補數整數。`scripts/build-linux-glibc227.sh` 可做出只需 glibc 2.27 的 Linux x86_64 執行檔，`scripts/build-windows.sh` 可在 Linux 上做出 Windows 7 SP1 以上都能執行的 acalc.exe。
 
+Windows 和 Linux 預設使用 CPU 繪圖，不需要 OpenGL 2.0。Linux 同時支援 X11 和原生 Wayland。若要使用 OpenGL，啟動前可設定環境變數 `ACALC_RENDERER=opengl`。
+
 ## Build
 
 Install a stable Rust toolchain (1.85 or newer; current stable is the version CI uses).
@@ -80,23 +82,40 @@ The executable is self-contained: it needs only DLLs that come with Windows. Lin
 | Windows | Windows 7 SP1 or Server 2008 R2, 64-bit, with the executable from `build-windows.sh`. A stable-Rust build needs Windows 10 or Server 2016. |
 | Linux | x86_64 with glibc 2.27 (`build-linux-glibc227.sh`), X11 or Wayland |
 | CPU | x86-64 (any 64-bit Intel or AMD processor) |
-| Graphics | OpenGL 2.0. On Windows without it (OpenGL 1.1 only, common in VMs and Remote Desktop), acalc draws in software instead. |
-| Memory and disk | About 15 MB of RAM with software rendering; with OpenGL the graphics driver adds its own share. The Windows executable is about 4.4 MB. |
+| Graphics | Windows and Linux draw on the CPU by default. The optional OpenGL renderer and the default macOS build need OpenGL 2.0 or newer. |
+| Memory and disk | About 15 MB of RAM with software rendering. OpenGL adds graphics driver overhead. The Windows executable is about 4.4 MB. |
 
-The release profile uses fat LTO, a single codegen unit, and stripped symbols. The window uses the glow renderer. Window-position persistence, accesskit, and the wgpu backend are not compiled in, so cold start stays short.
+The release profile uses fat LTO, a single codegen unit, and stripped symbols. Window-position persistence, accesskit, and the wgpu backend are disabled.
 
-Set `ACALC_TRACE_STARTUP=1` to print two lines on stderr:
+### Choosing a renderer
 
-- `ACALC_CONTEXT_MS` — time until the GL context exists
-- `ACALC_FIRST_FRAME_MS` — time until the first frame is drawn
+Windows and Linux start in software mode without creating an OpenGL context. The CPU painter writes to a native window buffer through GDI on Windows and through X11 or Wayland on Linux. Both Linux backends are included in the standard build.
 
-### Software rendering fallback
+For large windows or high display scaling, you can try the OpenGL renderer. The calculator performs the same arithmetic on the CPU in either mode.
 
-The window needs OpenGL 2.0. Windows virtual machines, Remote Desktop sessions, and servers without a display driver often have only Microsoft's built-in OpenGL 1.1 ("GDI Generic"). On Windows, acalc still tries OpenGL first. If that fails, it starts itself again with `ACALC_RENDERER=software` and draws on the CPU (`src/raster.rs`) into a GDI window buffer (`src/software.rs`). Machines with a working driver never load the fallback, so their startup and frame times are unchanged.
+On Linux, run the extracted executable with the variable set for one launch.
 
-- Set `ACALC_RENDERER=software` to skip the OpenGL attempt, for example on a machine where the driver is known to be missing.
-- The fallback output matches the OpenGL output to within a few levels per color channel.
-- On Linux and macOS the fallback is off by default. `cargo build --features software-render` turns it on (X11 only on Linux), which is how it is tested without Windows.
+```sh
+ACALC_RENDERER=opengl ./acalc
+```
+
+On Windows, run the portable executable from Command Prompt.
+
+```bat
+set "ACALC_RENDERER=opengl"
+acalc-windows-x86_64.exe
+set "ACALC_RENDERER="
+```
+
+Set `ACALC_RENDERER=software` to select CPU drawing explicitly. If OpenGL initialization fails on Windows or Linux, acalc restarts once in software mode. An empty or unrecognized value uses the platform default.
+
+macOS defaults to OpenGL. Build with `cargo build --release --features software-render` to enable the software option and fallback on macOS.
+
+Set `ACALC_TRACE_STARTUP=1` to print the selected renderer and startup timings to stderr.
+
+- `ACALC_RENDERER` reports `software` or `opengl`.
+- `ACALC_CONTEXT_MS` measures time until the UI context is ready.
+- `ACALC_FIRST_FRAME_MS` measures time until the app starts building its first frame.
 
 ## Modes
 
