@@ -22,6 +22,9 @@ softbuffer = { version = "0.4", default-features = false, optional = true }
 egui-winit = { version = "0.29.1", default-features = false, features = ["clipboard", "links"] }
 softbuffer = { version = "0.4", default-features = false, features = ["x11", "x11-dlopen", "wayland", "wayland-dlopen"] }
 
+[target.'cfg(windows)'.dev-dependencies]
+windows-sys = { version = "0.61", features = ["Win32_UI_WindowsAndMessaging"] }
+
 [features]
 software-render = ["dep:egui-winit", "dep:softbuffer", "softbuffer/x11", "softbuffer/x11-dlopen", "egui-winit/x11"]
 

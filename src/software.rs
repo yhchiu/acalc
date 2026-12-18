@@ -135,12 +135,17 @@ impl Runner {
             None,
         );
         egui_winit::update_viewport_info(&mut self.info, &self.ctx, &window, true);
+        #[cfg(not(windows))]
         window.request_redraw();
         self.window = Some(Screen {
             window,
             state,
             surface,
         });
+        // Windows can suppress WM_PAINT while the window is hidden. Draw the
+        // first frame directly so redraw can show it and enable later paints.
+        #[cfg(windows)]
+        self.redraw(event_loop);
         Ok(())
     }
 
