@@ -134,6 +134,19 @@ impl Window {
         }
     }
 
+    pub fn reset_zoom(&self) {
+        match *self {
+            Self::X11(id) => {
+                run("xdotool", &["windowfocus", &id.to_string()]);
+                run("xdotool", &["key", "ctrl+0"]);
+            }
+            Self::Wayland(pid) => {
+                assert_eq!(sway_window(&sway_tree(), pid).unwrap()["focused"], true);
+                run("wtype", &["-M", "ctrl", "-k", "0", "-m", "ctrl"]);
+            }
+        }
+    }
+
     pub fn calculate(&self) {
         // Both displays are fresh. Never accept a stale result.
         assert_ne!(self.clipboard().as_deref(), Some("42"));

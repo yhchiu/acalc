@@ -119,7 +119,9 @@ Set `ACALC_TRACE_STARTUP=1` to print the selected renderer and startup timings t
 
 ## GUI regression and smoke tests
 
-GitHub Actions runs the portable builds on Windows, X11 (Xvfb), and native Wayland (headless Sway with Xwayland disabled). The startup test gives the child process 10 seconds to show its window without input. The smoke test checks the keypad, types `12+30=`, verifies that Ctrl+C copies `42`, and switches to Programmer with Alt+3. A second copy verifies that the display resets to `0` without entering the shortcut digit. The test checks the new window dimensions and the distribution of light and dark pixels across the keypad, allowing for font and DPI differences. Both tests request a normal close and require a successful exit within 5 seconds.
+GitHub Actions runs the portable builds on Windows, X11 (Xvfb), and native Wayland (headless Sway with Xwayland disabled). The startup test gives the child process 10 seconds to show its window without input. The smoke test checks the keypad, types `12+30=`, verifies that Ctrl+C copies `42`, and switches to Programmer with Alt+3. A second copy verifies that the display resets to `0` without entering the shortcut digit. The test checks the new window dimensions and the distribution of light and dark pixels across the keypad, allowing for font and DPI differences. All GUI tests request a normal close and require a successful exit within 5 seconds.
+
+The appearance test launches with the built-in monospace font, large labels and 125% zoom. It resets zoom with Ctrl+0 and checks the saved settings and window size after a restart. Each GUI test uses a temporary configuration directory.
 
 To repeat the Linux tests after building the tarball, run the following as a regular user. Each test desktop has its own clipboard.
 
@@ -147,7 +149,7 @@ $env:ACALC_SCREENSHOTS = "target/gui-screenshots/windows"
 cargo test --locked --test gui -- --include-ignored --test-threads=1
 ```
 
-The commands save PNGs in `ACALC_SCREENSHOTS`. On failure, Actions retains available screenshots for seven days in `gui-failure-windows`, `gui-failure-x11`, or `gui-failure-wayland`. Plain `cargo test` also runs the startup test on Windows. The Linux desktop tests and the release smoke test require explicit opt-in.
+The commands save PNGs in `ACALC_SCREENSHOTS`. On failure, Actions retains available screenshots for seven days in `gui-failure-windows`, `gui-failure-x11`, or `gui-failure-wayland`. Plain `cargo test` also runs the startup test on Windows. The Linux desktop tests and the packaged release tests require explicit opt-in.
 
 ## Modes
 

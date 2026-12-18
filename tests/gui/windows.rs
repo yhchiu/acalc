@@ -109,11 +109,20 @@ impl Window {
         std::thread::sleep(Duration::from_millis(80));
     }
 
-    pub fn calculate(&self) {
+    fn focus(&self) {
         // SAFETY: This uses the top-level window found for our child.
         unsafe {
             SetForegroundWindow(self.0);
         }
+    }
+
+    pub fn reset_zoom(&self) {
+        self.focus();
+        self.press(&[VK_CONTROL, VK_0]);
+    }
+
+    pub fn calculate(&self) {
+        self.focus();
         arboard::Clipboard::new().unwrap().clear().unwrap();
         // On the runner's US layout VK_OEM_PLUS without Shift produces '='.
         for key in [VK_1, VK_2, VK_ADD, VK_3, VK_0, VK_OEM_PLUS] {

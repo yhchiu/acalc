@@ -8,6 +8,7 @@ mod desktop;
 mod desktop;
 mod frame;
 
+use std::fs;
 use std::path::PathBuf;
 use std::process::{Child, Command};
 use std::time::{Duration, Instant};
@@ -78,11 +79,36 @@ impl App {
     }
 }
 
-fn launch() -> (App, desktop::Window) {
+// Do not read or change the desktop user's appearance preferences.
+struct Profile(PathBuf);
+
+impl Profile {
+    fn new(name: &str) -> Self {
+        let dir = std::env::temp_dir().join(format!("acalc-{name}-{}", std::process::id()));
+        fs::create_dir(&dir).unwrap();
+        Self(dir)
+    }
+}
+
+impl Drop for Profile {
+    fn drop(&mut self) {
+        let _ = fs::remove_dir_all(&self.0);
+    }
+}
+
+fn launch(profile: &Profile) -> (App, desktop::Window) {
     let exe =
         std::env::var_os("ACALC_TEST_BINARY").unwrap_or_else(|| env!("CARGO_BIN_EXE_acalc").into());
     let mut app = App(Command::new(&exe)
         .env_remove("ACALC_RENDERER")
+        .env(
+            if cfg!(windows) {
+                "APPDATA"
+            } else {
+                "XDG_CONFIG_HOME"
+            },
+            &profile.0,
+        )
         .spawn()
         .unwrap_or_else(|err| panic!("Cannot launch {exe:?}: {err}")));
     let pid = app.0.id();
@@ -96,7 +122,8 @@ fn launch() -> (App, desktop::Window) {
     ignore = "run under scripts/with-linux-display.sh"
 )]
 fn default_renderer_shows_the_window_without_user_input() {
-    let (app, window) = launch();
+    let profile = Profile::new("startup");
+    let (app, window) = launch(&profile);
     app.close(&window);
 }
 
@@ -107,7 +134,8 @@ fn release_gui_smoke() {
         std::env::var_os("ACALC_TEST_BINARY").is_some(),
         "Set ACALC_TEST_BINARY to the packaged release"
     );
-    let (mut app, window) = launch();
+    let profile = Profile::new("smoke");
+    let (mut app, window) = launch(&profile);
     let initial = app.until("the standard keypad", 5, || {
         window.capture().filter(frame::painted)
     });
@@ -136,5 +164,48 @@ fn release_gui_smoke() {
     app.until("Programmer to reset to 0 after Alt+3", 5, || {
         (window.clipboard().as_deref() == Some("0")).then_some(())
     });
+    app.close(&window);
+}
+
+#[test]
+#[ignore = "requires a packaged acalc executable and an isolated desktop"]
+fn release_appearance_survives_restart() {
+    assert!(std::env::var_os("ACALC_TEST_BINARY").is_some());
+    let profile = Profile::new("appearance");
+    let dir = profile.0.join("acalc");
+    fs::create_dir(&dir).unwrap();
+    let path = dir.join("appearance.ini");
+    fs::write(&path, "font=monospace\nkeys=150\nresult=150\nzoom=125\n").unwrap();
+
+    let (mut app, window) = launch(&profile);
+    let enlarged = app.until("the enlarged keypad", 5, || {
+        window.capture().filter(frame::painted)
+    });
+    save("enlarged", &enlarged);
+    window.reset_zoom();
+    let reset = app.until("Ctrl+0 to restore the original zoom", 5, || {
+        window.capture().filter(|image| {
+            (image.width() * 5).abs_diff(enlarged.width() * 4) <= 10 && frame::painted(image)
+        })
+    });
+    save("reset-zoom", &reset);
+    app.close(&window);
+    let contents = fs::read_to_string(path).unwrap();
+    for setting in ["font=monospace", "keys=150", "result=150", "zoom=100"] {
+        assert!(
+            contents.lines().any(|line| line == setting),
+            "Missing {setting}"
+        );
+    }
+
+    let (mut app, window) = launch(&profile);
+    let restored = app.until("saved size after restart", 5, || {
+        window.capture().filter(|image| {
+            image.width().abs_diff(reset.width()) <= 2
+                && image.height().abs_diff(reset.height()) <= 2
+                && frame::painted(image)
+        })
+    });
+    save("restarted", &restored);
     app.close(&window);
 }

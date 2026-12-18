@@ -149,3 +149,51 @@ impl Appearance {
         );
     }
 }
+
+#[test]
+fn appearance_controls_edit_the_draft_and_restore_defaults() {
+    // Locate buttons by their labels, independently of DPI and font metrics.
+    let ctx = egui::Context::default();
+    let frame = |draft: &mut Appearance, events| {
+        let input = egui::RawInput {
+            screen_rect: Some(Rect::from_min_size(egui::Pos2::ZERO, vec2(216.0, 309.0))),
+            events,
+            ..Default::default()
+        };
+        let mut action = Action::Editing;
+        let output = ctx.run(input, |ctx| action = draft.show(ctx));
+        (action, output.shapes)
+    };
+    let click = |draft: &mut Appearance, label: &str| {
+        let (_, shapes) = frame(draft, vec![]);
+        let pos = shapes
+            .into_iter()
+            .find_map(|shape| match shape.shape {
+                egui::Shape::Text(text) if text.galley.text() == label => {
+                    Some(text.pos + text.galley.size() * 0.5)
+                }
+                _ => None,
+            })
+            .expect("missing appearance control");
+        let button = |pressed| egui::Event::PointerButton {
+            pos,
+            button: egui::PointerButton::Primary,
+            pressed,
+            modifiers: egui::Modifiers::NONE,
+        };
+        frame(draft, vec![egui::Event::PointerMoved(pos), button(true)]);
+        frame(draft, vec![button(false)]).0
+    };
+
+    let mut draft = Appearance::default();
+    frame(&mut draft, vec![]);
+    assert!(matches!(click(&mut draft, "Monospace"), Action::Editing));
+    assert!(draft.monospace);
+    assert!(matches!(click(&mut draft, "Cancel"), Action::Cancel));
+    assert!(matches!(click(&mut draft, "Apply"), Action::Apply));
+    draft.result = 150;
+    draft.keys = 80;
+    draft.zoom = 175;
+    assert!(matches!(click(&mut draft, "Reset"), Action::Apply));
+    assert_eq!(draft, Appearance::default());
+}
