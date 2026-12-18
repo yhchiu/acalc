@@ -1,14 +1,8 @@
-//! Software rendering fallback for machines without OpenGL 2.0.
+//! CPU rendering into a native window buffer (GDI on Windows, X11 or Wayland
+//! on Linux). No OpenGL context is needed for this path.
 //!
-//! Windows virtual machines, Remote Desktop sessions and servers without a
-//! display driver often expose only Microsoft's OpenGL 1.1, which `egui_glow`
-//! cannot use. acalc still tries OpenGL first, so machines with a real driver
-//! keep the fast path and pay nothing for this module. When OpenGL fails, the
-//! process starts itself again with `ACALC_RENDERER=software`, and that copy
-//! draws with [`acalc::raster`] into a plain window buffer (GDI on Windows).
-//! A restart is needed because winit allows one event loop per process.
-//!
-//! Setting `ACALC_RENDERER=software` skips the OpenGL attempt entirely.
+//! If OpenGL was selected and fails, retry in a new process because winit
+//! allows only one event loop per process.
 
 use std::num::NonZeroU32;
 use std::rc::Rc;
@@ -28,7 +22,15 @@ const ENV: &str = "ACALC_RENDERER";
 
 /// True when this process should skip OpenGL and draw in software.
 pub fn requested() -> bool {
-    std::env::var_os(ENV).is_some_and(|v| v == "software")
+    use_software(std::env::var(ENV).ok().as_deref())
+}
+
+fn use_software(renderer: Option<&str>) -> bool {
+    match renderer {
+        Some("opengl") => false,
+        Some("software") => true,
+        _ => cfg!(any(windows, target_os = "linux")),
+    }
 }
 
 /// True when `err` means OpenGL itself is unusable on this machine.
@@ -174,6 +176,8 @@ impl Runner {
                         &primitives,
                         &output.textures_delta,
                     );
+                    // On Wayland this aligns redraws with compositor frame callbacks.
+                    w.window.pre_present_notify();
                     let _ = buffer.present();
                 }
             }
@@ -254,6 +258,27 @@ impl ApplicationHandler for Runner {
             }
             Some(at) => event_loop.set_control_flow(ControlFlow::WaitUntil(at)),
             None => event_loop.set_control_flow(ControlFlow::Wait),
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::use_software;
+
+    #[test]
+    fn explicit_renderer_overrides_the_platform_default() {
+        assert!(use_software(Some("software")));
+        assert!(!use_software(Some("opengl")));
+    }
+
+    #[test]
+    fn missing_or_unknown_renderer_uses_the_platform_default() {
+        for value in [None, Some(""), Some("unknown")] {
+            #[cfg(any(windows, target_os = "linux"))]
+            assert!(use_software(value));
+            #[cfg(not(any(windows, target_os = "linux")))]
+            assert!(!use_software(value));
         }
     }
 }

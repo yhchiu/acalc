@@ -1,8 +1,6 @@
 //! CPU painter for egui meshes.
 //!
-//! The Windows build falls back to this when the machine has no OpenGL 2.0
-//! driver, which happens on virtual machines, Remote Desktop sessions and
-//! servers that only have the built-in OpenGL 1.1. It follows `egui_glow`:
+//! The default renderer on Windows and Linux follows `egui_glow`:
 //! colors are premultiplied sRGB, vertex color and texture are multiplied in
 //! gamma space, and blending is `src + dst * (1 - src.a)`.
 //!
