@@ -1,0 +1,139 @@
+//! Per-user display preferences. No window state or calculation data is saved.
+
+use std::fs::{self, File};
+use std::io::{self, Read, Write};
+use std::path::{Path, PathBuf};
+
+pub const FONT_RANGE: std::ops::RangeInclusive<u16> = 80..=150;
+pub const ZOOM_LEVELS: [u16; 5] = [100, 125, 150, 175, 200];
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Appearance {
+    pub monospace: bool,
+    pub keys: u16,
+    pub result: u16,
+    pub zoom: u16,
+}
+
+impl Default for Appearance {
+    fn default() -> Self {
+        Self {
+            monospace: false,
+            keys: 100,
+            result: 100,
+            zoom: 100,
+        }
+    }
+}
+
+fn config_path() -> Option<PathBuf> {
+    let dir = |name| {
+        std::env::var_os(name)
+            .map(PathBuf::from)
+            .filter(|p| p.is_absolute())
+    };
+    #[cfg(windows)]
+    let root = dir("APPDATA")?;
+    #[cfg(target_os = "macos")]
+    let root = dir("HOME")?.join("Library/Application Support");
+    #[cfg(not(any(windows, target_os = "macos")))]
+    let root = dir("XDG_CONFIG_HOME").or_else(|| dir("HOME").map(|p| p.join(".config")))?;
+    Some(root.join("acalc").join("appearance.ini"))
+}
+
+impl Appearance {
+    pub fn load() -> Self {
+        config_path()
+            .and_then(|p| Self::read(&p).ok())
+            .unwrap_or_default()
+    }
+
+    fn read(path: &Path) -> io::Result<Self> {
+        let mut text = String::new();
+        File::open(path)?.take(1024).read_to_string(&mut text)?;
+        let mut prefs = Self::default();
+        for line in text.lines() {
+            let Some((key, value)) = line.split_once('=') else {
+                continue;
+            };
+            let value = value.trim();
+            match (key.trim(), value.parse::<u16>()) {
+                ("font", _) => prefs.monospace = value == "monospace",
+                ("keys", Ok(n)) if FONT_RANGE.contains(&n) => prefs.keys = n,
+                ("result", Ok(n)) if FONT_RANGE.contains(&n) => prefs.result = n,
+                ("zoom", Ok(n)) if ZOOM_LEVELS.contains(&n) => prefs.zoom = n,
+                _ => {}
+            }
+        }
+        Ok(prefs)
+    }
+
+    pub fn save(&self) -> io::Result<()> {
+        let path = config_path().ok_or_else(|| io::Error::other("No configuration directory"))?;
+        self.write(&path)
+    }
+
+    fn write(&self, path: &Path) -> io::Result<()> {
+        fs::create_dir_all(path.parent().unwrap())?;
+        let font = if self.monospace {
+            "monospace"
+        } else {
+            "default"
+        };
+        // Keep the last complete file readable if a write fails or another
+        // instance starts while preferences are being saved.
+        let tmp = path.with_extension(format!("{}.tmp", std::process::id()));
+        let mut file = File::create_new(&tmp)?;
+        let result = writeln!(
+            file,
+            "font={font}\nkeys={}\nresult={}\nzoom={}",
+            self.keys, self.result, self.zoom
+        );
+        drop(file);
+        let result = result.and_then(|_| fs::rename(&tmp, path));
+        if result.is_err() {
+            let _ = fs::remove_file(tmp);
+        }
+        result
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn saves_only_appearance_and_recovers_from_invalid_values() {
+        let dir = std::env::temp_dir().join(format!("acalc-settings-{}", std::process::id()));
+        fs::create_dir(&dir).unwrap();
+        let path = dir.join("acalc").join("appearance.ini");
+        assert!(Appearance::read(&path).is_err());
+        let mut prefs = Appearance {
+            monospace: true,
+            keys: 80,
+            result: 150,
+            zoom: 100,
+        };
+        for zoom in ZOOM_LEVELS {
+            prefs.zoom = zoom;
+            prefs.write(&path).unwrap();
+            assert_eq!(Appearance::read(&path).unwrap(), prefs);
+        }
+        fs::write(
+            &path,
+            "font=unknown\nkeys=79\nresult=151\nzoom=110\nbad line",
+        )
+        .unwrap();
+        assert_eq!(Appearance::read(&path).unwrap(), Appearance::default());
+        fs::write(&path, "keys = 115\nresult=invalid\nzoom=200\nignored=1").unwrap();
+        assert_eq!(
+            Appearance::read(&path).unwrap(),
+            Appearance {
+                keys: 115,
+                zoom: 200,
+                ..Default::default()
+            }
+        );
+        fs::remove_dir_all(dir).unwrap();
+    }
+}

@@ -3,6 +3,7 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 mod app;
+mod appearance;
 mod layout;
 #[cfg(any(windows, target_os = "linux", feature = "software-render"))]
 mod software;
