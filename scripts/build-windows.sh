@@ -114,12 +114,22 @@ if [[ ! -f "$exe" ]]; then
     exit 1
 fi
 
-# "dll function" pairs, lowercase DLL names.
-imports=$("$objdump" -p "$exe" | awk '
-    /DLL Name:/ { dll = tolower($3); next }
-    dll != "" && $1 ~ /^[0-9a-f]+$/ && $2 ~ /^[0-9]+$/ && NF >= 3 { print dll, $3 }
-' | sort -u)
-if [[ -z "$imports" ]]; then
+# GNU objdump can include an Ordinal column before the hint. Match only
+# import rows, never the six-address descriptors between DLLs. Reject a
+# DLL with no readable names so a format change cannot bypass the check.
+if ! imports=$("$objdump" -p "$exe" | awk '
+    /DLL Name:/ {
+        if (dll != "" && !seen) exit 1
+        dll = tolower($3)
+        seen = 0
+        next
+    }
+    dll == "" || $1 !~ /^[[:xdigit:]]+$/ { next }
+    NF == 4 && $2 == "<none>" { print dll, $4; seen = 1; next }
+    NF == 3 && $2 ~ /^[0-9]+$/ { print dll, $3; seen = 1; next }
+    NF == 2 && $1 ~ /^[0-9]+$/ { print dll, $2; seen = 1 } # llvm-objdump
+    END { if (!seen) exit 1 }
+' | sort -u); then
     echo "error: could not read the import table of ${exe}" >&2
     exit 1
 fi
