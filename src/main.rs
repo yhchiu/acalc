@@ -4,6 +4,8 @@
 
 mod app;
 mod layout;
+#[cfg(any(windows, feature = "software-render"))]
+mod software;
 mod theme;
 
 use std::time::Instant;
@@ -22,6 +24,14 @@ fn main() -> eframe::Result<()> {
         .with_min_inner_size(layout::min_window_size(mode, panel))
         .with_resizable(true)
         .with_icon(egui::IconData::default());
+    #[cfg(any(windows, feature = "software-render"))]
+    if software::requested() {
+        return software::run(viewport, |ctx| {
+            trace_context(started);
+            ctx.set_visuals(app::visuals());
+            app::CalculatorApp::new(session, started)
+        });
+    }
     let options = eframe::NativeOptions {
         viewport,
         vsync: true,
@@ -36,18 +46,32 @@ fn main() -> eframe::Result<()> {
         centered: true,
         ..Default::default()
     };
-    eframe::run_native(
+    let result = eframe::run_native(
         "Calculator",
         options,
         Box::new(move |cc| {
-            if std::env::var_os("ACALC_TRACE_STARTUP").is_some() {
-                eprintln!(
-                    "ACALC_CONTEXT_MS={:.3}",
-                    started.elapsed().as_secs_f64() * 1000.0
-                );
-            }
+            trace_context(started);
             cc.egui_ctx.set_visuals(app::visuals());
             Ok(Box::new(app::CalculatorApp::new(session, started)))
         }),
-    )
+    );
+    // No usable OpenGL 2.0 (for example only Microsoft's OpenGL 1.1 in a VM
+    // or over Remote Desktop): start again with the software renderer.
+    #[cfg(any(windows, feature = "software-render"))]
+    if let Err(err) = result {
+        if software::should_fall_back(&err) {
+            return software::relaunch(err);
+        }
+        return Err(err);
+    }
+    result
+}
+
+fn trace_context(started: Instant) {
+    if std::env::var_os("ACALC_TRACE_STARTUP").is_some() {
+        eprintln!(
+            "ACALC_CONTEXT_MS={:.3}",
+            started.elapsed().as_secs_f64() * 1000.0
+        );
+    }
 }

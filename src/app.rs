@@ -198,6 +198,13 @@ impl CalculatorApp {
 
 impl eframe::App for CalculatorApp {
     fn update(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
+        self.show(ctx);
+    }
+}
+
+impl CalculatorApp {
+    /// Builds one frame. Both the OpenGL and the software renderer call this.
+    pub fn show(&mut self, ctx: &egui::Context) {
         self.trace_first_frame();
         self.handle_input(ctx);
         self.editing_panel = false;

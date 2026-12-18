@@ -56,6 +56,14 @@ Set `ACALC_TRACE_STARTUP=1` to print two lines on stderr:
 - `ACALC_CONTEXT_MS` — time until the GL context exists
 - `ACALC_FIRST_FRAME_MS` — time until the first frame is drawn
 
+### Software rendering fallback
+
+The window needs OpenGL 2.0. Windows virtual machines, Remote Desktop sessions, and servers without a display driver often have only Microsoft's built-in OpenGL 1.1 ("GDI Generic"). On Windows, acalc still tries OpenGL first. If that fails, it starts itself again with `ACALC_RENDERER=software` and draws on the CPU (`src/raster.rs`) into a GDI window buffer (`src/software.rs`). Machines with a working driver never load the fallback, so their startup and frame times are unchanged.
+
+- Set `ACALC_RENDERER=software` to skip the OpenGL attempt, for example on a machine where the driver is known to be missing.
+- The fallback output matches the OpenGL output to within a few levels per color channel.
+- On Linux and macOS the fallback is off by default. `cargo build --features software-render` turns it on (X11 only on Linux), which is how it is tested without Windows.
+
 ## Modes
 
 View menu, or Alt+1 Standard, Alt+2 Scientific, Alt+3 Programmer, Alt+4 Statistics.
