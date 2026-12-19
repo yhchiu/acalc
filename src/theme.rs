@@ -121,8 +121,6 @@ pub const CHOICE_ON_TEXT: Color32 = ACCENT;
 pub const CHOICE_SIZE: f32 = 13.0;
 
 // Programmer bit field.
-pub const BIT_SIZE: f32 = 14.0;
-pub const BIT_CAPTION_SIZE: f32 = 10.0;
 pub const BIT_ROUNDING: Rounding = Rounding::same(3.0);
 pub const BIT_HOVER: Color32 = rgb(226, 226, 226);
 pub const BIT_ON: Color32 = ACCENT;

@@ -39,10 +39,6 @@ impl Typography {
 pub const SECTION_GAP: f32 = 8.0;
 /// Height of the angle selector row in Scientific mode.
 pub const ANGLE_ROW_H: f32 = 28.0;
-/// Height of one row of the bit field (32 bits) in Programmer mode.
-pub const BIT_ROW_H: f32 = 22.0;
-/// Height of the bit position captions under each bit row.
-pub const BIT_CAPTION_H: f32 = 13.0;
 /// Width the side panel adds to the window.
 pub const SIDE_PANEL_W: f32 = 300.0;
 /// Smallest key the grid shrinks to before the keypad overflows.
@@ -89,7 +85,20 @@ impl Typography {
             Mode::Statistics | Mode::Standard => {}
         }
         let mut min = MIN_KEY.max((needed * 0.85).ceil());
-        let cols: usize = self.spec(mode).groups.iter().sum();
+        let groups = self.spec(mode).groups;
+        let cols: usize = groups.iter().sum();
+        if mode == Mode::Programmer {
+            // Mono advance is 0.6 em. Allow one pixel per side for the hit area.
+            let bits = 32. * (self.font(Bit).size * 0.6 + 2.).ceil() + 7. * self.nibble_gap();
+            min.x = min
+                .x
+                .max(((bits - grid_width(groups, 0.)) / cols as f32).ceil());
+        }
+        if mode == Mode::Statistics {
+            // Title, one complete row, frame padding, item spacing and scrollbar.
+            let list = self.line(Caption) + self.line(Data) + 12. + 4. + 14.;
+            min.y = min.y.max(((list - GAP) / 2.).ceil());
+        }
         min.x = min.x.max((self.desktop.menu * 9.0 + 20.) / cols as f32);
         (min, base.max(needed.ceil()).max(min))
     }
@@ -107,7 +116,7 @@ impl Typography {
             // Base and word size, logic and hex digits, integer keypad.
             Mode::Programmer => Spec {
                 groups: &[1, 3, 5],
-                header: bit_field_height(),
+                header: 2. * (self.bit_height() + self.line(Index)) + GAP,
             },
             Mode::Statistics => Spec {
                 groups: &[3, 5],
@@ -115,11 +124,22 @@ impl Typography {
             },
         }
     }
-}
+    fn nibble_gap(self) -> f32 {
+        self.desktop.general * 8. / 14.
+    }
+    fn bit_height(self) -> f32 {
+        self.line(Bit) + 4.
+    }
 
-/// Height of the two-row bit field with captions.
-pub fn bit_field_height() -> f32 {
-    2.0 * (BIT_ROW_H + BIT_CAPTION_H) + GAP
+    pub fn bit_cell(self, rect: Rect, index: usize) -> Rect {
+        let gap = self.nibble_gap();
+        let width = (rect.width() - 7. * gap) / 32.;
+        let slot = (63 - index) % 32;
+        let row = (63 - index) / 32;
+        let x = rect.left() + slot as f32 * width + (slot / 4) as f32 * gap;
+        let y = rect.top() + row as f32 * (self.bit_height() + self.line(Index) + GAP);
+        Rect::from_min_size(pos2(x, y), vec2(width, self.bit_height()))
+    }
 }
 
 /// Width of a grid whose keys are `key_w` wide.

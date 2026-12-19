@@ -743,67 +743,60 @@ impl CalculatorApp {
             *bit = (calc.bit(index as u32), calc.bit_enabled(index as u32));
         }
         let painter = ui.painter_at(rect);
-        let nibble_gap = 8.0;
-        let cell_w = (rect.width() - 7.0 * nibble_gap) / 32.0;
-        let font = FontId::monospace(theme::BIT_SIZE);
-        let caption = FontId::proportional(theme::BIT_CAPTION_SIZE);
+        let font = self.typo.font(Role::Bit);
+        let caption = self.typo.font(Role::Index);
         let mut toggled = None;
-        for band in 0..2 {
-            let top = rect.min.y
-                + band as f32 * (layout::BIT_ROW_H + layout::BIT_CAPTION_H + layout::GAP);
-            for slot in 0..32 {
-                let index = 63 - (band * 32 + slot);
-                let x = rect.min.x + slot as f32 * cell_w + (slot / 4) as f32 * nibble_gap;
-                let cell = Rect::from_min_size(pos2(x, top), vec2(cell_w, layout::BIT_ROW_H));
-                let (on, enabled) = bits[index];
-                let sense = if enabled {
-                    Sense::click()
-                } else {
-                    Sense::hover()
-                };
-                let response = ui.interact(cell, ui.id().with(("bit", index)), sense);
-                if enabled && response.hovered() {
-                    painter.rect_filled(cell, theme::BIT_ROUNDING, theme::BIT_HOVER);
-                }
-                let color = match (enabled, on) {
-                    (false, _) => theme::BIT_DISABLED,
-                    (true, true) => theme::BIT_ON,
-                    (true, false) => theme::BIT_OFF,
-                };
-                painter.text(
-                    cell.center(),
-                    Align2::CENTER_CENTER,
-                    if on { "1" } else { "0" },
-                    font.clone(),
-                    color,
+        for index in (0..64).rev() {
+            let cell = self.typo.bit_cell(rect, index);
+            let slot = (63 - index) % 32;
+            let (on, enabled) = bits[index];
+            let sense = if enabled {
+                Sense::click()
+            } else {
+                Sense::hover()
+            };
+            let response = ui.interact(cell, ui.id().with(("bit", index)), sense);
+            if enabled && response.hovered() {
+                painter.rect_filled(cell, theme::BIT_ROUNDING, theme::BIT_HOVER);
+            }
+            let color = match (enabled, on) {
+                (false, _) => theme::BIT_DISABLED,
+                (true, true) => theme::BIT_ON,
+                (true, false) => theme::BIT_OFF,
+            };
+            painter.text(
+                cell.center(),
+                Align2::CENTER_CENTER,
+                if on { "1" } else { "0" },
+                font.clone(),
+                color,
+            );
+            if selected as usize == index {
+                let bar = Rect::from_min_max(
+                    pos2(cell.min.x + 1.0, cell.max.y - 2.0),
+                    pos2(cell.max.x - 1.0, cell.max.y),
                 );
-                if selected as usize == index {
-                    let bar = Rect::from_min_max(
-                        pos2(cell.min.x + 1.0, cell.max.y - 2.0),
-                        pos2(cell.max.x - 1.0, cell.max.y),
-                    );
-                    painter.rect_filled(bar, 1.0, theme::ACCENT);
-                }
-                if response.clicked() {
-                    toggled = Some(index as u32);
-                }
-                // Caption the first bit of each byte and the last bit of the row.
-                let caption_text = if slot % 8 == 0 {
-                    Some((index, Align2::LEFT_TOP, cell.left_bottom()))
-                } else if slot == 31 {
-                    Some((index, Align2::RIGHT_TOP, cell.right_bottom()))
-                } else {
-                    None
-                };
-                if let Some((n, align, pos)) = caption_text {
-                    painter.text(
-                        pos,
-                        align,
-                        n.to_string(),
-                        caption.clone(),
-                        theme::CAPTION_TEXT,
-                    );
-                }
+                painter.rect_filled(bar, 1.0, theme::ACCENT);
+            }
+            if response.clicked() {
+                toggled = Some(index as u32);
+            }
+            // Caption the first bit of each byte and the last bit of the row.
+            let caption_text = if slot % 8 == 0 {
+                Some((index, Align2::LEFT_TOP, cell.left_bottom()))
+            } else if slot == 31 {
+                Some((index, Align2::RIGHT_TOP, cell.right_bottom()))
+            } else {
+                None
+            };
+            if let Some((n, align, pos)) = caption_text {
+                painter.text(
+                    pos,
+                    align,
+                    n.to_string(),
+                    caption.clone(),
+                    theme::CAPTION_TEXT,
+                );
             }
         }
         if let Some(index) = toggled {
@@ -887,15 +880,19 @@ impl CalculatorApp {
         ui.allocate_new_ui(UiBuilder::new().max_rect(rect.shrink(6.0)), |ui| {
             ui.label(
                 RichText::new(format!("Data ({})", lines.len()))
-                    .size(12.0)
+                    .font(self.typo.font(Role::Caption))
                     .color(theme::CAPTION_TEXT),
             );
-            ScrollArea::vertical()
+            ScrollArea::both()
+                .id_salt("data")
+                .min_scrolled_height(self.typo.line(Role::Data))
                 .auto_shrink([false, false])
                 .stick_to_bottom(true)
                 .show(ui, |ui| {
                     for (i, line) in lines.iter().enumerate() {
-                        ui.label(RichText::new(format!("{:>3}  {line}", i + 1)).monospace());
+                        let text = RichText::new(format!("{:>3}  {line}", i + 1))
+                            .font(self.typo.font(Role::Data));
+                        ui.add(egui::Label::new(text).extend());
                     }
                 });
         });
@@ -1572,6 +1569,191 @@ mod interface_tests {
                     "{panel:?}"
                 );
             }
+        }
+    }
+}
+
+#[cfg(test)]
+mod data_tests {
+    use super::*;
+
+    fn frame(
+        ctx: &egui::Context,
+        app: &mut CalculatorApp,
+        events: Vec<egui::Event>,
+    ) -> egui::FullOutput {
+        let size = app.typo.min_window_size(app.session.mode(), Panel::None);
+        ctx.run(
+            egui::RawInput {
+                screen_rect: Some(Rect::from_min_size(egui::Pos2::ZERO, size)),
+                events,
+                ..Default::default()
+            },
+            |ctx| app.show(ctx),
+        )
+    }
+
+    #[test]
+    fn bit_grid_centers_hit_the_drawn_positions_and_respect_word_size() {
+        for (general, zoom) in [(12., 100), (14., 125), (16., 200)] {
+            let mut typo = Typography::initial(Appearance {
+                zoom,
+                ..Default::default()
+            });
+            typo.desktop.general = general;
+            let ctx = egui::Context::default();
+            let mut session = Session::new();
+            session.set_mode(Mode::Programmer);
+            let mut app = CalculatorApp::new(&ctx, session, Instant::now(), typo);
+            let out = frame(&ctx, &mut app, vec![]);
+            let size = typo.min_window_size(Mode::Programmer, Panel::None);
+            let area = Rect::from_min_size(
+                pos2(
+                    layout::MARGIN,
+                    typo.menu_height()
+                        + layout::MARGIN
+                        + typo.display_height()
+                        + layout::SECTION_GAP,
+                ),
+                vec2(
+                    size.x - 2. * layout::MARGIN,
+                    typo.spec(Mode::Programmer).header,
+                ),
+            );
+            let mut count = 0;
+            let mut captions = Vec::new();
+            for shape in out.shapes {
+                if let egui::Shape::Text(t) = shape.shape {
+                    let rect = Rect::from_min_size(t.pos, t.galley.size());
+                    if !area.contains(rect.center()) {
+                        continue;
+                    }
+                    let id = &t.galley.job.sections[0].format.font_id;
+                    if *id == typo.font(Role::Bit) {
+                        let index = 63 - count;
+                        let cell = typo.bit_cell(area, index);
+                        assert!(cell.expand(0.6).contains_rect(rect));
+                        if index % 32 != 31 {
+                            let gap = cell.left() - typo.bit_cell(area, index + 1).right();
+                            assert_eq!(gap > 1., index % 4 == 3);
+                        }
+                        count += 1;
+                    } else {
+                        assert_eq!(id, &typo.font(Role::Index));
+                        captions.push(t.galley.text().parse::<usize>().unwrap());
+                    }
+                }
+            }
+            assert_eq!(count, 64);
+            assert_eq!(captions, [63, 55, 47, 39, 32, 31, 23, 15, 7, 0]);
+            for (cmd, bits) in [
+                (Command::Qword, 64),
+                (Command::Dword, 32),
+                (Command::Word, 16),
+                (Command::Byte, 8),
+            ] {
+                app.session.apply(cmd);
+                frame(&ctx, &mut app, vec![]);
+                for index in [63, 60, 59, 32, 31, 28, 27, 15, 7, 0] {
+                    let pos = typo.bit_cell(area, index).center();
+                    let button = |pressed| egui::Event::PointerButton {
+                        pos,
+                        button: egui::PointerButton::Primary,
+                        pressed,
+                        modifiers: egui::Modifiers::NONE,
+                    };
+                    frame(
+                        &ctx,
+                        &mut app,
+                        vec![egui::Event::PointerMoved(pos), button(true)],
+                    );
+                    frame(&ctx, &mut app, vec![button(false)]);
+                    assert_eq!(
+                        app.session.programmer().unwrap().bit(index as u32),
+                        index < bits,
+                        "{index}/{bits}"
+                    );
+                    if index < bits {
+                        frame(
+                            &ctx,
+                            &mut app,
+                            [true, false]
+                                .map(|pressed| egui::Event::Key {
+                                    key: egui::Key::Space,
+                                    physical_key: None,
+                                    pressed,
+                                    repeat: false,
+                                    modifiers: egui::Modifiers::NONE,
+                                })
+                                .into(),
+                        );
+                    }
+                    assert_eq!(app.session.display(), "0");
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn statistics_retains_full_single_line_rows_and_follows_new_data() {
+        for monospace in [false, true] {
+            let typo = Typography::initial(Appearance {
+                monospace,
+                result: 150,
+                keys: 80,
+                ..Default::default()
+            });
+            let ctx = egui::Context::default();
+            let mut session = Session::new();
+            session.set_mode(Mode::Statistics);
+            let mut app = CalculatorApp::new(&ctx, session, Instant::now(), typo);
+            frame(&ctx, &mut app, vec![]);
+            app.session.apply(Command::ToggleGrouping);
+            for _ in 0..11 {
+                app.session.paste("-12345678901234.56");
+                app.session.apply(Command::AddDatum);
+            }
+            frame(&ctx, &mut app, vec![]);
+            let out = frame(&ctx, &mut app, vec![]);
+            let row = out
+                .shapes
+                .iter()
+                .find_map(|s| match &s.shape {
+                    egui::Shape::Text(t) if t.galley.text().starts_with(" 11  ") => {
+                        Some((t, s.clip_rect))
+                    }
+                    _ => None,
+                })
+                .unwrap();
+            assert_eq!(row.0.galley.text(), " 11  -12,345,678,901,234.56");
+            assert_eq!(
+                row.0.galley.job.sections[0].format.font_id,
+                FontId::monospace(13.)
+            );
+            assert_eq!(row.0.galley.rows.len(), 1);
+            assert!(row.0.galley.size().x > row.1.width());
+            assert!(row
+                .1
+                .y_range()
+                .contains(row.0.pos.y + row.0.galley.size().y / 2.));
+            frame(
+                &ctx,
+                &mut app,
+                vec![
+                    egui::Event::PointerMoved(row.1.center()),
+                    egui::Event::MouseWheel {
+                        unit: egui::MouseWheelUnit::Point,
+                        delta: vec2(-64., 0.),
+                        modifiers: egui::Modifiers::NONE,
+                    },
+                ],
+            );
+            let scrolled = frame(&ctx, &mut app, vec![]);
+            assert!(scrolled.shapes.iter().any(|s|matches!(&s.shape,egui::Shape::Text(t) if t.galley.text()==row.0.galley.text() && t.pos.x<row.0.pos.x)));
+            app.session.paste("0.000000001");
+            app.session.apply(Command::AddDatum);
+            let out = frame(&ctx, &mut app, vec![]);
+            assert!(out.shapes.iter().any(|s|matches!(&s.shape,egui::Shape::Text(t) if t.galley.text().starts_with(" 12  ") && t.galley.text().to_lowercase().contains('e') && t.galley.rows.len()==1)));
         }
     }
 }
