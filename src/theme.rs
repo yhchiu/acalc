@@ -21,14 +21,12 @@ pub const TEXT_MUTED: Color32 = rgb(96, 96, 96);
 pub const DISPLAY_FILL: Color32 = Color32::TRANSPARENT;
 pub const DISPLAY_STROKE: Stroke = Stroke::NONE;
 pub const DISPLAY_ROUNDING: Rounding = Rounding::ZERO;
-pub const EXPR_SIZE: f32 = 14.0;
 pub const EXPR_TEXT: Color32 = TEXT_MUTED;
-/// Font sizes tried in order until the value fits; the last one truncates.
+/// Font sizes tried in order until the value fits; the last one scrolls.
 pub const VALUE_SIZES: [f32; 5] = [42.0, 34.0, 28.0, 22.0, 18.0];
 pub const ERROR_SIZES: [f32; 3] = [28.0, 22.0, 18.0];
 pub const VALUE_TEXT: Color32 = TEXT;
 pub const ERROR_TEXT: Color32 = rgb(196, 43, 28);
-pub const MEMORY_SIZE: f32 = 13.0;
 pub const MEMORY_TEXT: Color32 = ACCENT;
 
 // Keys.

@@ -20,10 +20,20 @@ pub const GROUP_GAP: f32 = 12.0;
 pub const MARGIN: f32 = 10.0;
 /// Height of the menu bar panel, including its bottom border.
 pub const MENU_H: f32 = 23.0;
-/// Height of the display (expression line and value line).
-pub fn display_height(result: u16) -> f32 {
-    // Keep the expression line clear of large results without shrinking keys.
-    82.0 + (f32::from(result.saturating_sub(100)) * 0.5).ceil()
+pub const DISPLAY_PADDING: f32 = 8.;
+pub const LINE_GAP: f32 = 4.;
+
+impl Typography {
+    pub fn expression_height(self) -> f32 {
+        self.line(Expression).max(self.line(Memory))
+    }
+
+    pub fn display_height(self) -> f32 {
+        self.expression_height()
+            + self.line(Value).max(self.line(Error))
+            + LINE_GAP
+            + 2. * DISPLAY_PADDING
+    }
 }
 /// Space between the display, the header row, and the keys.
 pub const SECTION_GAP: f32 = 8.0;
@@ -134,7 +144,7 @@ impl Typography {
         } else {
             0.0
         };
-        display_height(self.prefs.result) + SECTION_GAP + header
+        self.display_height() + SECTION_GAP + header
     }
 
     pub fn window_size(self, mode: Mode, panel: Panel) -> Vec2 {

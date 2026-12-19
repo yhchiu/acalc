@@ -2,11 +2,9 @@
 
 use std::time::Instant;
 
-use std::sync::Arc;
-
 use eframe::egui::{
-    self, pos2, text::LayoutJob, vec2, Align2, ComboBox, FontId, Galley, Painter, Rect, RichText,
-    ScrollArea, Sense, SidePanel, TextEdit, TopBottomPanel, UiBuilder, ViewportCommand,
+    self, pos2, vec2, Align2, ComboBox, FontId, Rect, RichText, ScrollArea, Sense, SidePanel,
+    TextEdit, TopBottomPanel, UiBuilder, ViewportCommand,
 };
 
 use acalc::engine::format::{format_number, FormatOpts};
@@ -34,6 +32,7 @@ pub struct CalculatorApp {
     first_frame: bool,
     laid_out: Option<(Mode, Panel, Appearance, Option<egui::Vec2>)>,
     key_scale: f32,
+    display: crate::display::Display,
     typo: Typography,
     draft: Option<Appearance>,
     save_failed: bool,
@@ -113,6 +112,7 @@ impl CalculatorApp {
             session,
             typo,
             key_scale: 1.,
+            display: Default::default(),
             draft: None,
             save_failed: false,
             started,
@@ -440,12 +440,9 @@ impl CalculatorApp {
         let mode = self.session.mode();
         let spec = self.typo.spec(mode);
         let area = ui.available_rect_before_wrap();
-        let (display, rest) = take_top(
-            area,
-            layout::display_height(self.typo.prefs.result),
-            layout::SECTION_GAP,
-        );
-        self.draw_display(ui, display);
+        let (display, rest) = take_top(area, self.typo.display_height(), layout::SECTION_GAP);
+        self.display
+            .show(ui, display, self.typo, &self.session, !self.editing_panel);
         let (header, keys) = if spec.header > 0.0 {
             take_top(rest, spec.header, layout::SECTION_GAP)
         } else {
@@ -480,70 +477,6 @@ impl CalculatorApp {
         }
         // Claim the area without adding a widget that could sit above the keys.
         ui.advance_cursor_after_rect(area);
-    }
-
-    fn draw_display(&self, ui: &mut egui::Ui, rect: Rect) {
-        let expr = self.session.expression();
-        let value = self.session.display();
-        let memory = self.session.memory_active();
-        let error = matches!(
-            value.as_str(),
-            "Cannot divide by zero" | "Invalid input" | "Overflow"
-        );
-        let painter = ui.painter_at(rect);
-        painter.rect(
-            rect,
-            theme::DISPLAY_ROUNDING,
-            theme::DISPLAY_FILL,
-            theme::DISPLAY_STROKE,
-        );
-        let inner = rect.shrink2(vec2(12.0, 8.0));
-        let mut available = inner.size();
-        if !expr.is_empty() {
-            let galley = fit_text(
-                &painter,
-                &expr,
-                self.typo.prefs,
-                &[theme::EXPR_SIZE],
-                vec2(
-                    inner.width() - if memory { 20.0 } else { 0.0 },
-                    inner.height(),
-                ),
-                theme::EXPR_TEXT,
-            );
-            available.y -= galley.size().y;
-            painter.galley(
-                pos2(inner.max.x - galley.size().x, inner.min.y),
-                galley,
-                theme::EXPR_TEXT,
-            );
-        }
-        if memory {
-            painter.text(
-                inner.min,
-                Align2::LEFT_TOP,
-                "M",
-                self.typo.prefs.font(theme::MEMORY_SIZE),
-                theme::MEMORY_TEXT,
-            );
-        }
-        let scaled = |size: f32| (size * f32::from(self.typo.prefs.result) / 100.0).round();
-        let color = if error {
-            theme::ERROR_TEXT
-        } else {
-            theme::VALUE_TEXT
-        };
-        let sizes: &[f32] = if error {
-            &theme::ERROR_SIZES.map(scaled)
-        } else {
-            &theme::VALUE_SIZES.map(scaled)
-        };
-        let galley = fit_text(&painter, &value, self.typo.prefs, sizes, available, color);
-        painter.galley(
-            pos2(inner.max.x - galley.size().x, inner.max.y - galley.size().y),
-            galley,
-            color,
-        );
     }
 
     /// Memory, clear, digits, and arithmetic: five columns starting at `col`.
@@ -1170,31 +1103,6 @@ fn take_top(rect: Rect, h: f32, gap: f32) -> (Rect, Rect) {
     (top, rest)
 }
 
-/// Use the largest requested size that fits between the other display elements.
-/// If none fits, the last size is cut short with an ellipsis.
-fn fit_text(
-    painter: &Painter,
-    text: &str,
-    appearance: Appearance,
-    sizes: &[f32],
-    available: egui::Vec2,
-    color: egui::Color32,
-) -> Arc<Galley> {
-    for &size in sizes {
-        let galley = painter.layout_no_wrap(text.to_owned(), appearance.font(size), color);
-        if galley.size().x <= available.x && galley.size().y <= available.y {
-            return galley;
-        }
-    }
-    let size = sizes.last().copied().unwrap_or(14.0).min(18.0);
-    let mut job = LayoutJob::simple_singleline(text.to_owned(), appearance.font(size), color);
-    job.wrap.max_width = available.x.max(1.0);
-    job.wrap.max_rows = 1;
-    job.wrap.break_anywhere = true;
-    job.wrap.overflow_character = Some('…');
-    painter.layout_job(job)
-}
-
 #[derive(Clone, Copy)]
 enum Kind {
     Digit,
@@ -1568,8 +1476,7 @@ fn largest_fonts_stay_inside_the_smallest_window_in_every_mode() {
                     );
                     if mode == Mode::Standard
                         && text.pos.y > app.typo.menu_height()
-                        && text.pos.y
-                            < app.typo.menu_height() + layout::display_height(prefs.result)
+                        && text.pos.y < app.typo.menu_height() + app.typo.display_height()
                     {
                         display.push((text.galley.text().to_owned(), bounds));
                     }

@@ -5,6 +5,7 @@
 mod app;
 mod appearance;
 mod appearance_ui;
+mod display;
 #[cfg(test)]
 mod fonts;
 mod layout;

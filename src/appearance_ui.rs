@@ -166,11 +166,13 @@ impl Appearance {
             typo.font(Role::Digit),
             theme::TEXT_MUTED,
         );
-        painter.text(
-            inner.right_center(),
-            Align2::RIGHT_CENTER,
-            "42",
-            typo.font(Role::Value),
+        let right = Rect::from_min_max(inner.center_top(), inner.max);
+        let value = crate::display::fit(&painter, typo, "42", right.width(), false);
+        painter.with_clip_rect(right).galley(
+            Align2::RIGHT_CENTER
+                .anchor_size(right.right_center(), value.size())
+                .min,
+            value,
             theme::TEXT,
         );
     }
