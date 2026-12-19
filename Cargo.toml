@@ -37,7 +37,10 @@ x11rb = "0.13"
 windows-sys = { version = "0.61", features = ["Win32_Graphics_Gdi", "Win32_System_LibraryLoader", "Win32_UI_WindowsAndMessaging"] }
 
 [target.'cfg(windows)'.dev-dependencies]
-windows-sys = { version = "0.61", features = ["Win32_UI_Input_KeyboardAndMouse"] }
+windows-sys = { version = "0.61", features = ["Win32_UI_Input_KeyboardAndMouse", "Win32_UI_Shell"] }
+
+[build-dependencies]
+find-msvc-tools = "0.1.18"
 
 [dev-dependencies]
 ttf-parser = "0.25"

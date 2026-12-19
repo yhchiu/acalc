@@ -21,6 +21,29 @@ use windows_sys::Win32::UI::WindowsAndMessaging::{
 
 pub struct Window(HWND);
 
+#[test]
+fn explorer_can_extract_both_icon_sizes_from_the_executable() {
+    use std::os::windows::ffi::OsStrExt;
+    use windows_sys::Win32::UI::Shell::ExtractIconExW;
+    use windows_sys::Win32::UI::WindowsAndMessaging::DestroyIcon;
+
+    let path: Vec<u16> = super::executable().encode_wide().chain([0]).collect();
+    let mut large = null_mut();
+    let mut small = null_mut();
+    // SAFETY: The path is null terminated and both output slots remain
+    // valid during the call. Each returned icon belongs to the caller.
+    unsafe {
+        ExtractIconExW(path.as_ptr(), 0, &mut large, &mut small, 1);
+        for icon in [large, small] {
+            if !icon.is_null() {
+                DestroyIcon(icon);
+            }
+        }
+    }
+    assert!(!large.is_null(), "missing large executable icon");
+    assert!(!small.is_null(), "missing small executable icon");
+}
+
 impl Window {
     pub fn close(&self) {
         // SAFETY: WM_CLOSE takes no pointer arguments.

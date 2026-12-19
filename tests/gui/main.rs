@@ -102,9 +102,12 @@ fn keypad(image: &RgbImage) -> bool {
     frame::painted(image) && frame::equals_key(image)
 }
 
+fn executable() -> std::ffi::OsString {
+    std::env::var_os("ACALC_TEST_BINARY").unwrap_or_else(|| env!("CARGO_BIN_EXE_acalc").into())
+}
+
 fn launch(profile: &Profile) -> (App, desktop::Window) {
-    let exe =
-        std::env::var_os("ACALC_TEST_BINARY").unwrap_or_else(|| env!("CARGO_BIN_EXE_acalc").into());
+    let exe = executable();
     let mut cmd = Command::new(&exe);
     #[cfg(target_os = "linux")]
     cmd.env(

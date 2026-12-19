@@ -28,7 +28,7 @@ cargo build --release --locked
 cargo run --release
 ```
 
-Windows and macOS need only the Rust toolchain. `cargo build --release` produces `target/release/acalc` (on Windows, `target/release/acalc.exe`). That Linux binary is linked against the glibc on the build machine.
+On Windows, MSVC builds use the Windows SDK's `rc.exe` and MinGW builds use `windres` to embed the executable icon. On macOS, no additional icon tools are needed. `cargo build --release` produces `target/release/acalc` (on Windows, `target/release/acalc.exe`). That Linux binary is linked against the glibc on the build machine.
 
 ### Portable Linux binary (glibc 2.27+)
 
@@ -61,7 +61,7 @@ To build one `acalc.exe` that also runs on Windows 7 SP1, Server 2008 R2, Window
 ./scripts/build-windows.sh
 ```
 
-The script uses the tier-3 `x86_64-win7-windows-gnu` target, which rebuilds the standard library on a pinned nightly (`nightly-2026-12-18` with `rust-src`), and links with MinGW-w64. It checks for `rustup`, that nightly, `x86_64-w64-mingw32-gcc`, and `x86_64-w64-mingw32-objdump` (or `llvm-objdump`). If one is missing, it prints the install command and stops. It then runs:
+The script uses the tier-3 `x86_64-win7-windows-gnu` target, which rebuilds the standard library on a pinned nightly (`nightly-2026-12-18` with `rust-src`), and links with MinGW-w64. It checks for `rustup`, that nightly, `x86_64-w64-mingw32-gcc`, `x86_64-w64-mingw32-windres`, and `x86_64-w64-mingw32-objdump` (or `llvm-objdump`). If one is missing, it prints the install command and stops. It then runs:
 
 ```sh
 cargo +nightly-2026-12-18 build -Z build-std=std,panic_abort \

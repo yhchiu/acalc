@@ -15,6 +15,7 @@ cd "$root"
 nightly=nightly-2026-12-18
 rust_target=x86_64-win7-windows-gnu
 linker=x86_64-w64-mingw32-gcc
+export WINDRES="${WINDRES:-x86_64-w64-mingw32-windres}"
 exe="${CARGO_TARGET_DIR:-target}/${rust_target}/release/acalc.exe"
 out=dist/acalc-windows-x86_64.exe
 
@@ -75,6 +76,15 @@ ${linker} was not found. Install the MinGW-w64 cross compiler:
   Debian/Ubuntu: sudo apt-get install gcc-mingw-w64-x86-64
   Fedora:        sudo dnf install mingw64-gcc
   Arch:          sudo pacman -S mingw-w64-gcc
+
+EOF
+fi
+
+if ! command -v "$WINDRES" >/dev/null 2>&1; then
+    missing=1
+    cat >&2 <<EOF
+$WINDRES was not found. Install the MinGW-w64 resource compiler for the icon:
+  Debian/Ubuntu: sudo apt-get install binutils-mingw-w64-x86-64
 
 EOF
 fi

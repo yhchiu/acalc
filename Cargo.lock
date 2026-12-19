@@ -27,6 +27,7 @@ dependencies = [
  "eframe",
  "egui-winit",
  "epaint_default_fonts",
+ "find-msvc-tools",
  "image",
  "libloading",
  "num-bigint",
