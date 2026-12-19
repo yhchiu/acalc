@@ -83,9 +83,8 @@ fn visuals() -> egui::Visuals {
 impl CalculatorApp {
     pub fn new(ctx: &egui::Context, session: Session, started: Instant, typo: Typography) -> Self {
         ctx.set_visuals(visuals());
-        #[cfg(test)]
         ctx.set_fonts(crate::fonts::definitions());
-        if cfg!(test) {
+        {
             use egui::TextStyle::*;
             ctx.style_mut(|style| {
                 for (style_id, role) in [
@@ -1077,6 +1076,7 @@ impl CalculatorApp {
 
     fn about_window(&mut self, ctx: &egui::Context) {
         let mut open = self.about;
+        let mut close = false;
         egui::Window::new("About Calculator")
             .open(&mut open)
             .collapsible(false)
@@ -1085,11 +1085,20 @@ impl CalculatorApp {
                 ui.label("acalc");
                 ui.label("A native calculator modeled on Windows 7 / Server 2012 Calculator.");
                 ui.label("Standard arithmetic is left to right. Scientific mode uses precedence.");
-                if ui.button("OK").clicked() {
-                    self.about = false;
-                }
+                ui.collapsing("Font licenses", |ui| {
+                    ScrollArea::vertical()
+                        .max_height(ui.ctx().screen_rect().height() * 0.4)
+                        .show(ui, |ui| {
+                            ui.add(
+                                egui::Label::new(crate::fonts::LICENSES)
+                                    .wrap()
+                                    .selectable(true),
+                            );
+                        });
+                });
+                close = ui.button("OK").clicked();
             });
-        self.about = open;
+        self.about = open && !close;
     }
 }
 
@@ -1138,14 +1147,8 @@ struct Pad {
 }
 
 impl Pad {
-    fn font(self, role: Role, legacy: f32) -> FontId {
-        let mut id = if cfg!(test) {
-            self.typo.font(role)
-        } else {
-            self.typo
-                .prefs
-                .font(legacy * f32::from(self.typo.prefs.keys) / 100.)
-        };
+    fn font(self, role: Role) -> FontId {
+        let mut id = self.typo.font(role);
         // Quantize only during a resize to limit transient glyphs in the atlas.
         if (self.scale - 1.).abs() > 0.01 {
             id.size = (id.size * self.scale * 2.).round() / 2.;
@@ -1182,7 +1185,7 @@ impl Pad {
         };
         let painter = ui.painter();
         painter.rect(rect, theme::KEY_ROUNDING, fill, style.stroke);
-        crate::appearance_ui::label(painter, rect, label, self.font(role, style.size), text);
+        crate::appearance_ui::label(painter, rect, label, self.font(role), text);
         response.clicked()
     }
 }
@@ -1255,13 +1258,7 @@ impl Pad {
         } else {
             theme::CHOICE_TEXT
         };
-        crate::appearance_ui::label(
-            painter,
-            rect,
-            label,
-            self.font(Role::Choice, theme::CHOICE_SIZE),
-            color,
-        );
+        crate::appearance_ui::label(painter, rect, label, self.font(Role::Choice), color);
         response.clicked()
     }
 }
@@ -1754,6 +1751,72 @@ mod data_tests {
             app.session.apply(Command::AddDatum);
             let out = frame(&ctx, &mut app, vec![]);
             assert!(out.shapes.iter().any(|s|matches!(&s.shape,egui::Shape::Text(t) if t.galley.text().starts_with(" 12  ") && t.galley.text().to_lowercase().contains('e') && t.galley.rows.len()==1)));
+        }
+    }
+}
+
+#[test]
+fn native_scale_and_interface_preserve_logical_geometry() {
+    for monospace in [false, true] {
+        for (zoom, dpi) in [
+            (100, 1.),
+            (125, 1.),
+            (150, 1.),
+            (175, 1.),
+            (200, 1.),
+            (100, 1.25),
+            (100, 1.5),
+            (100, 1.75),
+            (100, 2.),
+            (125, 1.25),
+            (200, 2.),
+        ] {
+            for (keys, result) in [(80, 80), (100, 100), (150, 150)] {
+                let prefs = Appearance {
+                    monospace,
+                    keys,
+                    result,
+                    zoom,
+                };
+                let mut typo = Typography::initial(prefs);
+                typo.desktop.general = 16.;
+                let ctx = egui::Context::default();
+                let mut app = CalculatorApp::new(&ctx, Session::new(), Instant::now(), typo);
+                for mode in [
+                    Mode::Standard,
+                    Mode::Scientific,
+                    Mode::Programmer,
+                    Mode::Statistics,
+                ] {
+                    app.session.set_mode(mode);
+                    for size in [
+                        typo.window_size(mode, Panel::None),
+                        typo.min_window_size(mode, Panel::None),
+                    ] {
+                        let mut input = egui::RawInput::default();
+                        input
+                            .viewports
+                            .get_mut(&egui::ViewportId::ROOT)
+                            .unwrap()
+                            .native_pixels_per_point = Some(dpi);
+                        let screen = Rect::from_min_size(egui::Pos2::ZERO, size);
+                        input.screen_rect = Some(screen);
+                        let out = ctx.run(input, |ctx| app.show(ctx));
+                        assert_eq!(out.pixels_per_point, dpi * prefs.zoom_factor());
+                        for s in out.shapes {
+                            if let egui::Shape::Text(t) = s.shape {
+                                let bounds = Rect::from_min_size(t.pos, t.galley.size());
+                                let clip = s.clip_rect.intersect(screen);
+                                assert!(
+                                    clip.expand(0.75).contains_rect(bounds),
+                                    "{mode:?} {prefs:?} dpi {dpi} {:?} {bounds:?} {clip:?}",
+                                    t.galley.text()
+                                );
+                            }
+                        }
+                    }
+                }
+            }
         }
     }
 }

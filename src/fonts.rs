@@ -4,6 +4,18 @@ use eframe::egui::{FontData, FontDefinitions, FontFamily, FontTweak};
 pub const UBUNTU: &[u8] = include_bytes!("../fonts/Ubuntu-Regular.ttf");
 pub const MONO: &[u8] = include_bytes!("../fonts/JetBrainsMonoNL-Regular.ttf");
 
+// Included in both portable executables, accessible offline from Help.
+pub const LICENSES: &str = concat!(
+    "Ubuntu Regular\n",
+    include_str!("../fonts/Ubuntu-LICENSE.txt"),
+    "\nJetBrains Mono NL Regular\n",
+    include_str!("../fonts/JetBrainsMono-LICENSE.txt"),
+    "\nNoto Emoji\n",
+    include_str!("../fonts/NotoEmoji-LICENSE.txt"),
+    "\nEmoji Icon Font\n",
+    include_str!("../fonts/emoji-icon-LICENSE.txt"),
+);
+
 pub fn definitions() -> FontDefinitions {
     let mut defs = FontDefinitions::empty();
     for (name, bytes, scale) in [

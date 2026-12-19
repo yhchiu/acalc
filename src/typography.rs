@@ -73,10 +73,7 @@ pub struct Typography {
 
 impl Typography {
     pub fn initial(prefs: Appearance) -> Self {
-        let mut desktop = Desktop::resolve(None, None);
-        if !cfg!(test) {
-            desktop.menu = 12.5;
-        }
+        let desktop = Desktop::resolve(None, None);
         Self { desktop, prefs }
     }
 

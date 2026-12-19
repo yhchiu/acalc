@@ -6,7 +6,6 @@ mod app;
 mod appearance;
 mod appearance_ui;
 mod display;
-#[cfg(test)]
 mod fonts;
 mod layout;
 #[cfg(any(windows, target_os = "linux", feature = "software-render"))]

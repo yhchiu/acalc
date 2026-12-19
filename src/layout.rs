@@ -58,11 +58,7 @@ pub struct Spec {
 
 impl Typography {
     pub fn menu_height(self) -> f32 {
-        if cfg!(test) {
-            MENU_H.max(self.line(Menu) + 8.)
-        } else {
-            MENU_H
-        }
+        MENU_H.max(self.line(Menu) + 8.)
     }
     pub fn side_width(self) -> f32 {
         SIDE_PANEL_W.max((self.desktop.general * 21.).ceil())
@@ -70,9 +66,6 @@ impl Typography {
 
     pub fn key_sizes(self, mode: Mode) -> (Vec2, Vec2) {
         let base = vec2(KEY_W, KEY_H);
-        if !cfg!(test) {
-            return (MIN_KEY, base);
-        }
         // The longest single-cell labels are "Qword" and scientific functions.
         // In Programmer, each three-key track contains four choices.
         let mut needed = vec2(2.0 * self.font(MemoryKey).size + 6., self.line(Equals) + 6.);

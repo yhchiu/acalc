@@ -42,8 +42,6 @@ pub struct KeyStyle {
     pub pressed: Color32,
     pub text: Color32,
     pub stroke: Stroke,
-    /// Label size at the default key size; it grows with larger keys.
-    pub size: f32,
 }
 
 const KEY_STROKE: Stroke = Stroke {
@@ -57,7 +55,6 @@ pub const DIGIT: KeyStyle = KeyStyle {
     pressed: rgb(237, 237, 237),
     text: TEXT,
     stroke: KEY_STROKE,
-    size: 18.0,
 };
 pub const OPERATOR: KeyStyle = KeyStyle {
     fill: rgb(250, 250, 250),
@@ -67,16 +64,9 @@ pub const OPERATOR: KeyStyle = KeyStyle {
     // Only digit keys carry a border; fill alone separates the others and
     // keeps tessellation as cheap as the old theme.
     stroke: Stroke::NONE,
-    size: 18.0,
 };
-pub const FUNCTION: KeyStyle = KeyStyle {
-    size: 14.0,
-    ..OPERATOR
-};
-pub const CLEAR: KeyStyle = KeyStyle {
-    size: 15.0,
-    ..OPERATOR
-};
+pub const FUNCTION: KeyStyle = KeyStyle { ..OPERATOR };
+pub const CLEAR: KeyStyle = KeyStyle { ..OPERATOR };
 /// Memory keys sit flat on the background, as in current desktop calculators.
 pub const MEMORY: KeyStyle = KeyStyle {
     fill: BACKGROUND,
@@ -84,7 +74,6 @@ pub const MEMORY: KeyStyle = KeyStyle {
     pressed: rgb(220, 220, 220),
     text: TEXT,
     stroke: Stroke::NONE,
-    size: 13.0,
 };
 pub const EQUAL: KeyStyle = KeyStyle {
     fill: ACCENT,
@@ -92,7 +81,6 @@ pub const EQUAL: KeyStyle = KeyStyle {
     pressed: rgb(49, 125, 198),
     text: Color32::WHITE,
     stroke: Stroke::NONE,
-    size: 20.0,
 };
 pub const TOGGLED: KeyStyle = KeyStyle {
     fill: ACCENT_SOFT,
@@ -103,7 +91,6 @@ pub const TOGGLED: KeyStyle = KeyStyle {
         width: 1.0,
         color: rgb(170, 203, 236),
     },
-    size: 14.0,
 };
 
 // Segmented selectors (angle, base, word size).
@@ -118,7 +105,6 @@ pub const CHOICE_ON_STROKE: Stroke = Stroke {
 pub const CHOICE_HOVER: Color32 = rgb(236, 236, 236);
 pub const CHOICE_TEXT: Color32 = TEXT_MUTED;
 pub const CHOICE_ON_TEXT: Color32 = ACCENT;
-pub const CHOICE_SIZE: f32 = 13.0;
 
 // Programmer bit field.
 pub const BIT_ROUNDING: Rounding = Rounding::same(3.0);
