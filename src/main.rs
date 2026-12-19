@@ -18,6 +18,11 @@ use std::time::Instant;
 
 use eframe::egui;
 
+fn window_icon() -> egui::IconData {
+    eframe::icon_data::from_png_bytes(include_bytes!("../assets/acalc.png"))
+        .expect("invalid embedded acalc icon")
+}
+
 fn main() -> eframe::Result<()> {
     let started = Instant::now();
     let sizes = desktop::start();
@@ -44,7 +49,7 @@ fn main() -> eframe::Result<()> {
             .with_inner_size(size * scale)
             .with_min_inner_size(minimum * scale)
             .with_resizable(true)
-            .with_icon(egui::IconData::default());
+            .with_icon(window_icon());
         (viewport, typo)
     };
     #[cfg(any(windows, target_os = "linux", feature = "software-render"))]
@@ -107,4 +112,13 @@ fn trace_context(started: Instant, renderer: &str) {
             started.elapsed().as_secs_f64() * 1000.0
         );
     }
+}
+
+#[test]
+fn embedded_window_icon_has_a_transparent_background() {
+    let icon = window_icon();
+    assert_eq!((icon.width, icon.height), (256, 256));
+    let alpha = |x: usize, y: usize| icon.rgba[4 * (y * icon.width as usize + x) + 3];
+    assert_eq!(alpha(0, 0), 0);
+    assert_eq!(alpha(128, 128), 255);
 }
