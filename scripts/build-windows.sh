@@ -38,7 +38,7 @@ denied_functions=(
     GetThreadDpiAwarenessContext GetWindowDpiAwarenessContext
     InitializeSynchronizationBarrier PrefetchVirtualMemory ProcessPrng
     RemoveDllDirectory SetDefaultDllDirectories SetProcessDpiAwarenessContext
-    SetThreadDescription SetThreadDpiAwarenessContext WaitOnAddress
+    SetThreadDescription SetThreadDpiAwarenessContext SystemParametersInfoForDpi WaitOnAddress
     WakeByAddressAll WakeByAddressSingle
 )
 

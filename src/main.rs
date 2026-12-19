@@ -5,6 +5,7 @@
 mod app;
 mod appearance;
 mod appearance_ui;
+mod desktop;
 mod display;
 mod fonts;
 mod layout;
@@ -24,7 +25,10 @@ fn main() -> eframe::Result<()> {
     let mode = acalc::engine::keymap::Mode::Standard;
     let panel = acalc::engine::keymap::Panel::None;
     let appearance = appearance::Appearance::load();
-    let typo = typography::Typography::initial(appearance);
+    let typo = typography::Typography {
+        prefs: appearance,
+        desktop: desktop::detect(),
+    };
     let size = typo.window_size(mode, panel);
     let minimum = typo.min_window_size(mode, panel);
     let viewport = egui::ViewportBuilder::default()

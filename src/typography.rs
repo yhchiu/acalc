@@ -72,6 +72,7 @@ pub struct Typography {
 }
 
 impl Typography {
+    #[cfg(test)]
     pub fn initial(prefs: Appearance) -> Self {
         let desktop = Desktop::resolve(None, None);
         Self { desktop, prefs }
