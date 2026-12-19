@@ -31,7 +31,9 @@ impl Drop for App {
             // Collect evidence before cleanup without masking the original failure.
             let _ = std::panic::catch_unwind(|| {
                 if let Some(image) = desktop::failure_image(self.0.id()) {
-                    save("failure", &image);
+                    let thread = std::thread::current();
+                    let case = thread.name().unwrap_or("gui").replace("::", "-");
+                    save(&format!("failure-{case}"), &image);
                 }
             });
         }
@@ -51,10 +53,10 @@ impl App {
                 panic!("Calculator exited with {status} while waiting for {step}");
             }
             let result = check();
-            assert!(
-                Instant::now() < deadline,
-                "Timed out after {seconds}s waiting for {step}"
-            );
+            if Instant::now() >= deadline {
+                let status = self.0.try_wait().unwrap();
+                panic!("Timed out after {seconds}s waiting for {step}, process status {status:?} (None means running)");
+            }
             if let Some(value) = result {
                 return value;
             }
@@ -96,10 +98,24 @@ impl Drop for Profile {
     }
 }
 
+fn keypad(image: &RgbImage) -> bool {
+    frame::painted(image) && frame::equals_key(image)
+}
+
 fn launch(profile: &Profile) -> (App, desktop::Window) {
     let exe =
         std::env::var_os("ACALC_TEST_BINARY").unwrap_or_else(|| env!("CARGO_BIN_EXE_acalc").into());
-    let mut app = App(Command::new(&exe)
+    let mut cmd = Command::new(&exe);
+    #[cfg(target_os = "linux")]
+    cmd.env(
+        "XDG_CURRENT_DESKTOP",
+        if profile.0.join("kdeglobals").is_file() {
+            "KDE"
+        } else {
+            ""
+        },
+    );
+    let mut app = App(cmd
         .env_remove("ACALC_RENDERER")
         .env(
             if cfg!(windows) {
@@ -136,9 +152,7 @@ fn release_gui_smoke() {
     );
     let profile = Profile::new("smoke");
     let (mut app, window) = launch(&profile);
-    let initial = app.until("the standard keypad", 5, || {
-        window.capture().filter(frame::painted)
-    });
+    let initial = app.until("the standard keypad", 5, || window.capture().filter(keypad));
     save("standard", &initial);
 
     window.calculate();
@@ -147,16 +161,17 @@ fn release_gui_smoke() {
         (window.clipboard().as_deref() == Some("42")).then_some(())
     });
     let answer = app.until("a painted window after calculation", 5, || {
-        window.capture().filter(frame::painted)
+        window.capture().filter(keypad)
     });
     save("answer", &answer);
 
     window.programmer_mode();
-    let programmer = app.until("the wider, fully painted programmer keypad", 5, || {
+    let screen = window.screen();
+    let programmer = app.until("the programmer keypad and both bit rows", 5, || {
         window.capture().filter(|image| {
-            image.width() > initial.width() * 3 / 2
-                && image.height() > initial.height()
-                && frame::painted(image)
+            let grew = image.width() > initial.width() * 3 / 2 && image.height() > initial.height();
+            let constrained = near_screen_limit(image, screen) && image.width() > initial.width();
+            (grew || constrained) && keypad(image) && frame::bit_rows(image)
         })
     });
     save("programmer", &programmer);
@@ -164,7 +179,26 @@ fn release_gui_smoke() {
     app.until("Programmer to reset to 0 after Alt+3", 5, || {
         (window.clipboard().as_deref() == Some("0")).then_some(())
     });
+    window.binary_minus_one();
+    window.copy();
+    let ones = "1".repeat(64);
+    app.until("the complete Qword binary value after Home", 5, || {
+        (window.clipboard().as_deref() == Some(ones.as_str())).then_some(())
+    });
+    let binary = app.until("painted binary display", 5, || {
+        window.capture().filter(|image| {
+            image.dimensions() == programmer.dimensions() && keypad(image) && frame::bit_rows(image)
+        })
+    });
+    save("binary", &binary);
     app.close(&window);
+}
+
+// Reserve the same edge and title-bar allowances as the application, with
+// room for the test desktop's DPI. A constrained window can be unchanged
+// when both the requested and reset zoom exceed the available area.
+fn near_screen_limit(image: &RgbImage, screen: (u32, u32)) -> bool {
+    image.width() + 34 >= screen.0 || image.height() + 130 >= screen.1
 }
 
 #[test]
@@ -175,17 +209,38 @@ fn release_appearance_survives_restart() {
     let dir = profile.0.join("acalc");
     fs::create_dir(&dir).unwrap();
     let path = dir.join("appearance.ini");
-    fs::write(&path, "font=monospace\nkeys=150\nresult=150\nzoom=125\n").unwrap();
+    let original = "font=monospace\nkeys=150\nresult=150\nzoom=125\n";
+    fs::write(&path, original).unwrap();
 
     let (mut app, window) = launch(&profile);
-    let enlarged = app.until("the enlarged keypad", 5, || {
-        window.capture().filter(frame::painted)
-    });
+    let enlarged = app.until("the enlarged keypad", 5, || window.capture().filter(keypad));
     save("enlarged", &enlarged);
+    let screen = window.screen();
+    assert!(enlarged.width() <= screen.0 && enlarged.height() <= screen.1);
+    assert_eq!(fs::read_to_string(&path).unwrap(), original);
+    let limited = near_screen_limit(&enlarged, screen);
+    if std::env::var_os("ACALC_TEST_SMALL_SCREEN").is_some() {
+        assert!(limited);
+        window.calculate();
+        window.copy();
+        app.until("42 with temporary zoom", 5, || {
+            (window.clipboard().as_deref() == Some("42")).then_some(())
+        });
+        assert_eq!(fs::read_to_string(&path).unwrap(), original);
+    }
     window.reset_zoom();
     let reset = app.until("Ctrl+0 to restore the original zoom", 5, || {
         window.capture().filter(|image| {
-            (image.width() * 5).abs_diff(enlarged.width() * 4) <= 10 && frame::painted(image)
+            let saved = fs::read_to_string(&path).is_ok_and(|s| s.lines().any(|l| l == "zoom=100"));
+            let ratio = (image.width() * 5).abs_diff(enlarged.width() * 4) <= 10;
+            let constrained =
+                image.width() * 5 / 4 + 34 >= screen.0 || image.height() * 5 / 4 + 130 >= screen.1;
+            let fitted = limited
+                && constrained
+                && image.width() <= enlarged.width() + 2
+                && image.height() <= enlarged.height() + 2
+                && image.width() * 5 + 10 >= enlarged.width() * 4;
+            saved && (ratio || fitted) && keypad(image)
         })
     });
     save("reset-zoom", &reset);
@@ -203,9 +258,49 @@ fn release_appearance_survives_restart() {
         window.capture().filter(|image| {
             image.width().abs_diff(reset.width()) <= 2
                 && image.height().abs_diff(reset.height()) <= 2
-                && frame::painted(image)
+                && keypad(image)
         })
     });
     save("restarted", &restored);
     app.close(&window);
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+#[ignore = "requires a packaged release and isolated display"]
+fn release_picks_up_desktop_sizes_only_on_restart() {
+    assert!(std::env::var_os("ACALC_TEST_BINARY").is_some());
+    if std::env::var_os("ACALC_TEST_SMALL_SCREEN").is_some() {
+        return;
+    }
+    let profile = Profile::new("desktop");
+    let write = |body, menu| {
+        fs::write(
+            profile.0.join("kdeglobals"),
+            format!("[General]\nfont=Test,-1,{body},5,50\nmenuFont=Test,-1,{menu},5,50\n"),
+        )
+        .unwrap()
+    };
+    let start = || {
+        let (mut app, window) = launch(&profile);
+        let image = app.until("a keypad with desktop settings", 5, || {
+            window.capture().filter(keypad)
+        });
+        (app, window, image)
+    };
+    write(12, 12);
+    let (app, window, small) = start();
+    write(12, 18);
+    window.calculate();
+    assert_eq!(small.dimensions(), window.capture().unwrap().dimensions());
+    app.close(&window);
+    let (app, window, menu) = start();
+    assert!(menu.height() > small.height());
+    assert_eq!(menu.width(), small.width());
+    app.close(&window);
+    write(16, 18);
+    let (app, window, larger) = start();
+    assert!(larger.height() > menu.height());
+    app.close(&window);
+    assert!(!profile.0.join("acalc/appearance.ini").exists());
 }

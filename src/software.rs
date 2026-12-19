@@ -104,21 +104,31 @@ struct Runner {
 impl Runner {
     fn open(&mut self, event_loop: &ActiveEventLoop) -> Result<(), String> {
         let mut builder = self.viewport.clone();
-        // Center like eframe does with `NativeOptions::centered`.
-        if let (Some(size), Some(monitor)) = (
+        // Fit before the first visible buffer, including when a saved 125%
+        // preference exceeds the available work area. Keep the preference
+        // intact so a larger monitor or a narrower mode restores it.
+        if let (Some(preferred), Some(minimum), Some(monitor)) = (
             builder.inner_size,
+            builder.min_inner_size,
             event_loop
                 .primary_monitor()
                 .or_else(|| event_loop.available_monitors().next()),
         ) {
-            let screen = monitor
-                .size()
-                .to_logical::<f32>(monitor.scale_factor() * f64::from(self.ctx.zoom_factor()));
-            if screen.width > 0.0 && screen.height > 0.0 {
-                builder = builder.with_position([
-                    ((screen.width - size.x) / 2.0).max(0.0),
-                    ((screen.height - size.y) / 2.0).max(0.0),
-                ]);
+            let screen = monitor.size().to_logical::<f32>(monitor.scale_factor());
+            if screen.width > 0. && screen.height > 0. {
+                let screen = egui::vec2(screen.width, screen.height);
+                let (zoom, size) = crate::layout::fit_window(
+                    minimum,
+                    preferred,
+                    self.ctx.zoom_factor(),
+                    Some(screen),
+                    1.,
+                );
+                self.ctx.options_mut(|opts| opts.zoom_factor = zoom);
+                let pos = ((screen - size) * 0.5).max(egui::Vec2::ZERO) / zoom;
+                builder = builder
+                    .with_inner_size(size / zoom)
+                    .with_position(pos.to_pos2());
             }
         }
         let window = egui_winit::create_window(&self.ctx, event_loop, &builder)

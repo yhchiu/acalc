@@ -113,15 +113,16 @@ macOS defaults to OpenGL. Build with `cargo build --release --features software-
 
 Set `ACALC_TRACE_STARTUP=1` to print the selected renderer and startup timings to stderr.
 
+- `ACALC_TEXT_GENERAL` and `ACALC_TEXT_MENU` report logical text sizes before Interface zoom.
 - `ACALC_RENDERER` reports `software` or `opengl`.
 - `ACALC_CONTEXT_MS` measures time until the UI context is ready.
 - `ACALC_FIRST_FRAME_MS` measures time until the app starts building its first frame.
 
 ## GUI regression and smoke tests
 
-GitHub Actions runs the portable builds on Windows, X11 (Xvfb), and native Wayland (headless Sway with Xwayland disabled). The startup test gives the child process 10 seconds to show its window without input. The smoke test checks the keypad, types `12+30=`, verifies that Ctrl+C copies `42`, and switches to Programmer with Alt+3. A second copy verifies that the display resets to `0` without entering the shortcut digit. The test checks the new window dimensions and the distribution of light and dark pixels across the keypad, allowing for font and DPI differences. All GUI tests request a normal close and require a successful exit within 5 seconds.
+GitHub Actions runs the portable builds on Windows, X11 (Xvfb), and native Wayland (headless Sway with Xwayland disabled). The startup test gives the child process 10 seconds to show its window without input. The smoke test checks the keypad, types `12+30=`, verifies that Ctrl+C copies `42`, and switches to Programmer with Alt+3. A second copy verifies that the display resets to `0` without entering the shortcut digit. The test checks the new window dimensions, two rows of bits, the bottom-right equals key and the distribution of light and dark areas. It converts −1 to Qword binary, moves to the beginning with Home and checks that the clipboard still holds all 64 ones. These checks tolerate differences in fonts and DPI. All GUI tests request a normal close and require a successful exit within 5 seconds.
 
-The appearance test launches with the built-in monospace font, large labels and 125% zoom. It resets zoom with Ctrl+0 and checks the saved settings and window size after a restart. Each GUI test uses a temporary configuration directory.
+The appearance test launches with the built-in monospace font, large labels and 125% zoom. It resets zoom with Ctrl+0 and checks the saved settings and window size after a restart. Each GUI test uses a temporary configuration directory. CI also runs X11 at 512 × 384 and checks that fitting the screen preserves the saved zoom. The XSettings test owns a temporary selection on an isolated Xvfb server. Both Linux backends check that changes to an isolated KDE settings file take effect after a restart.
 
 To repeat the Linux tests after building the tarball, run the following as a regular user. Each test desktop has its own clipboard.
 
@@ -138,6 +139,11 @@ tar -xzf dist/acalc-linux-x86_64-glibc227.tar.gz -C dist acalc
       ./scripts/with-linux-display.sh "$desktop" \
       cargo test --locked --test gui -- --include-ignored --test-threads=1
   done
+  ACALC_TEST_SMALL_SCREEN=1 ACALC_SCREENSHOTS=target/gui-screenshots/small \
+    ./scripts/with-linux-display.sh x11 \
+    cargo test --locked --test gui -- --include-ignored --test-threads=1
+  ./scripts/with-linux-display.sh x11 \
+    cargo test --locked --bin acalc -- --ignored isolated_manager
 )
 ```
 
@@ -168,6 +174,8 @@ Every mode's keypad is a grid that fills the window, so there is no empty strip 
 
 Programmer mode follows the classic layout: base and word size in the left column, Mod, parentheses, rotate, logic, and shift keys with the A–F digits in the middle, the integer keypad on the right, and the 64 bits as two clickable rows of 32 above them.
 
+### Appearance and desktop text size
+
 Open **View → Appearance…** to change the built-in font and sizes. The sample updates while you edit. **Apply** saves your choices. **Cancel** or Esc discards changes. **Reset** immediately restores and saves the defaults.
 
 | Setting | Choices | Applies to |
@@ -179,7 +187,20 @@ Open **View → Appearance…** to change the built-in font and sizes. The sampl
 
 `Ctrl + +` and `Ctrl + -` step through the interface sizes. Ctrl+0 restores 100%. Use Command on macOS. On small screens a wide or tall mode can temporarily use less zoom to keep its controls visible.
 
-acalc reads one small file on startup and writes it only when preferences change. No system font scan is needed. If the file is absent or invalid, acalc uses the built-in defaults. The file contains only appearance preferences.
+At startup acalc reads the desktop text size once. Restart after changing desktop preferences. General text falls back to **14 logical units**. Menus and shortcut hints use a separate menu size when available and otherwise follow general text. A desktop value of 12 stays at 12. A 10 pt setting corresponds to 13⅓ logical units. Display DPI and Interface scale the whole window once.
+
+| Desktop | Size source |
+|---|---|
+| Windows | Message and menu character heights from nonclient metrics. The 96 DPI query is optional. Older systems use the source screen DPI. No extra accessibility scale is assumed. |
+| GNOME | GSettings interface font size and text scaling, when GIO and the settings source are available. |
+| KDE Plasma | General and menu sizes from the General section of kdeglobals in the user configuration directory. |
+| Other desktops | X11 can supply a missing general size through Gtk/FontName in XSettings. Native Wayland skips X11. macOS uses the shared defaults. |
+
+Linux gives the optional lookup up to 20 ms. Missing, late or unusable settings use the fallback. The portable executables carry [Ubuntu Regular, JetBrains Mono NL and symbol fallback fonts](fonts/README.md). Open **Help → About Calculator → Font licenses** for their licenses offline. Both builds skip system font discovery. The bit display, indexes and statistics rows always use JetBrains Mono NL.
+
+At the fallback size, digits and results start at 18 and 42 with Default, or 17 and 40 with Monospace. Long results step down in size. Arrows mark content beyond the visible area. Drag the number, scroll over it or use Left, Right, Home and End to inspect the entire result. Ctrl+C copies the full displayed value.
+
+The existing appearance file stores only `font`, `keys`, `result` and `zoom`. Detected sizes and temporary zoom stay in memory. Reset restores the application defaults and keeps the current desktop sizes.
 
 | Platform | Settings file |
 |---|---|
@@ -187,7 +208,7 @@ acalc reads one small file on startup and writes it only when preferences change
 | Linux | `$XDG_CONFIG_HOME/acalc/appearance.ini` or `$HOME/.config/acalc/appearance.ini` |
 | macOS | `$HOME/Library/Application Support/acalc/appearance.ini` |
 
-The base colors, font sizes and corner radii are defined in `src/theme.rs`. Keypad geometry is in `src/layout.rs`.
+See `src/typography.rs` for role sizes, `src/theme.rs` for colors and corner radii, and `src/layout.rs` for geometry. The [release validation report](docs/reports/20261219_typography-validation.md) covers executable sizes, startup timings and test limits.
 
 ## Side panels
 

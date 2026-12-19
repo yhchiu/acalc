@@ -134,6 +134,38 @@ impl Window {
         }
     }
 
+    pub fn screen(&self) -> (u32, u32) {
+        match self {
+            Self::X11(_) => {
+                let (conn, screen) = x11rb::connect(None).unwrap();
+                let root = &conn.setup().roots[screen];
+                (root.width_in_pixels.into(), root.height_in_pixels.into())
+            }
+            Self::Wayland(_) => {
+                let rect = &sway_tree()["rect"];
+                (
+                    rect["width"].as_u64().unwrap() as u32,
+                    rect["height"].as_u64().unwrap() as u32,
+                )
+            }
+        }
+    }
+
+    pub fn binary_minus_one(&self) {
+        match self {
+            Self::X11(_) => run(
+                "xdotool",
+                &["key", "--delay", "80", "F12", "1", "F9", "F8", "Home"],
+            ),
+            Self::Wayland(_) => run(
+                "wtype",
+                &[
+                    "-d", "80", "-k", "F12", "-k", "1", "-k", "F9", "-k", "F8", "-k", "Home",
+                ],
+            ),
+        };
+    }
+
     pub fn reset_zoom(&self) {
         match *self {
             Self::X11(id) => {

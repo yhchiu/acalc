@@ -6,7 +6,9 @@ export ACALC_TEST_DESKTOP=${1:?expected x11 or wayland followed by a command}
 shift
 unset DISPLAY WAYLAND_DISPLAY WAYLAND_SOCKET SWAYSOCK
 if [[ "$ACALC_TEST_DESKTOP" == x11 ]]; then
-    exec xvfb-run -a -s "-noreset -screen 0 1280x900x24" "$@"
+    screen=1280x900
+    if [[ "${ACALC_TEST_SMALL_SCREEN:-}" == 1 ]]; then screen=512x384; fi
+    exec xvfb-run -a -s "-noreset -screen 0 ${screen}x24" "$@"
 elif [[ "$ACALC_TEST_DESKTOP" != wayland ]]; then
     echo "expected x11 or wayland" >&2
     exit 2

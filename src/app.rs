@@ -31,6 +31,7 @@ pub struct CalculatorApp {
     started: Instant,
     first_frame: bool,
     laid_out: Option<(Mode, Panel, Appearance, Option<egui::Vec2>)>,
+    zoom_pending: bool,
     key_scale: f32,
     display: crate::display::Display,
     typo: Typography,
@@ -110,6 +111,7 @@ impl CalculatorApp {
         Self {
             session,
             typo,
+            zoom_pending: false,
             key_scale: 1.,
             display: Default::default(),
             draft: None,
@@ -218,6 +220,13 @@ impl CalculatorApp {
     }
 
     fn sync_window(&mut self, ctx: &egui::Context) {
+        // egui applies a queued zoom at the next pass, after egui-winit
+        // measured the viewport using the previous zoom. Wait for a fresh
+        // monitor measurement before deciding whether the monitor changed.
+        if std::mem::take(&mut self.zoom_pending) {
+            ctx.request_repaint();
+            return;
+        }
         let mode = self.session.mode();
         let panel = self.session.panel();
         let current = ctx.zoom_factor();
@@ -242,6 +251,7 @@ impl CalculatorApp {
             return;
         }
         if (scale - 1.0).abs() > 0.001 {
+            self.zoom_pending = true;
             ctx.set_zoom_factor(current * scale);
         }
         // Keep the top left corner unless growing would push controls off screen.
@@ -1817,6 +1827,42 @@ fn native_scale_and_interface_preserve_logical_geometry() {
                     }
                 }
             }
+        }
+    }
+}
+
+#[test]
+fn temporary_zoom_stabilizes_and_restores_on_a_larger_monitor() {
+    let typo = Typography::initial(Appearance {
+        zoom: 125,
+        ..Default::default()
+    });
+    let ctx = egui::Context::default();
+    let mut app = CalculatorApp::new(&ctx, Session::new(), Instant::now(), typo);
+    app.session.set_mode(Mode::Programmer);
+    for screen in [vec2(512., 384.), vec2(1600., 900.)] {
+        let mut changes = 0;
+        for _ in 0..6 {
+            // As in egui-winit, measure before ctx.run applies queued zoom.
+            let mut input = egui::RawInput::default();
+            input
+                .viewports
+                .get_mut(&egui::ViewportId::ROOT)
+                .unwrap()
+                .monitor_size = Some(screen / ctx.zoom_factor());
+            let output = ctx.run(input, |ctx| app.show(ctx));
+            changes += output.viewport_output[&egui::ViewportId::ROOT]
+                .commands
+                .iter()
+                .filter(|c| matches!(c, ViewportCommand::InnerSize(_)))
+                .count();
+        }
+        assert_eq!(changes, 1);
+        assert_eq!(app.typo.prefs.zoom, 125);
+        if screen.x < 600. {
+            assert!(ctx.zoom_factor() < 1.);
+        } else {
+            assert!((ctx.zoom_factor() - 1.25).abs() < 0.001);
         }
     }
 }

@@ -11,11 +11,12 @@ use windows_sys::Win32::Graphics::Gdi::{
 };
 use windows_sys::Win32::UI::Input::KeyboardAndMouse::{
     SendInput, INPUT, INPUT_0, INPUT_KEYBOARD, KEYBDINPUT, KEYEVENTF_KEYUP, VK_0, VK_1, VK_2, VK_3,
-    VK_ADD, VK_C, VK_CONTROL, VK_MENU, VK_OEM_PLUS,
+    VK_ADD, VK_C, VK_CONTROL, VK_F12, VK_F8, VK_F9, VK_HOME, VK_MENU, VK_OEM_PLUS,
 };
 use windows_sys::Win32::UI::WindowsAndMessaging::{
-    FindWindowExW, GetClientRect, GetDesktopWindow, GetForegroundWindow, GetWindowThreadProcessId,
-    IsIconic, IsWindowVisible, PostMessageW, SetForegroundWindow, WM_CLOSE,
+    FindWindowExW, GetClientRect, GetDesktopWindow, GetForegroundWindow, GetSystemMetrics,
+    GetWindowThreadProcessId, IsIconic, IsWindowVisible, PostMessageW, SetForegroundWindow,
+    SM_CXSCREEN, SM_CYSCREEN, WM_CLOSE,
 };
 
 pub struct Window(HWND);
@@ -113,6 +114,22 @@ impl Window {
         // SAFETY: This uses the top-level window found for our child.
         unsafe {
             SetForegroundWindow(self.0);
+        }
+    }
+
+    pub fn screen(&self) -> (u32, u32) {
+        // SAFETY: both metrics are value queries on the primary display.
+        unsafe {
+            (
+                GetSystemMetrics(SM_CXSCREEN) as u32,
+                GetSystemMetrics(SM_CYSCREEN) as u32,
+            )
+        }
+    }
+
+    pub fn binary_minus_one(&self) {
+        for key in [VK_F12, VK_1, VK_F9, VK_F8, VK_HOME] {
+            self.press(&[key]);
         }
     }
 

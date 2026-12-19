@@ -19,7 +19,7 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y \
-            libx11-dev \
+            libglib2.0-dev-bin libx11-dev \
             libxcb1-dev \
             libxkbcommon-dev \
             libxkbcommon-x11-dev \
@@ -35,7 +35,7 @@ jobs:
         uses: actions/upload-artifact@v7
         with:
           name: windows-startup-failure
-          path: target/gui-screenshots/*.png
+          path: target/gui-screenshots/**/*.png
           if-no-files-found: ignore
           retention-days: 7
       - name: Release build
@@ -145,11 +145,20 @@ jobs:
           export ACALC_TEST_BINARY="$PWD/dist/acalc"
           ./scripts/with-linux-display.sh "${{ matrix.desktop }}" \
             cargo test --locked --test gui -- --include-ignored --test-threads=1
+      - name: Check XSettings and a constrained desktop
+        if: matrix.desktop == 'x11'
+        timeout-minutes: 3
+        run: |
+          unset XDG_CURRENT_DESKTOP XDG_SESSION_TYPE
+          ./scripts/with-linux-display.sh x11 cargo test --locked --bin acalc -- --ignored isolated_manager
+          export ACALC_TEST_BINARY="$PWD/dist/acalc"
+          export ACALC_TEST_SMALL_SCREEN=1 ACALC_SCREENSHOTS=target/gui-screenshots/small
+          ./scripts/with-linux-display.sh x11 cargo test --locked --test gui -- --include-ignored --test-threads=1
       - name: Save GUI failure screenshots
         if: failure()
         uses: actions/upload-artifact@v7
         with:
           name: gui-failure-${{ matrix.desktop }}
-          path: target/gui-screenshots/*.png
+          path: target/gui-screenshots/**/*.png
           if-no-files-found: warn
           retention-days: 7
