@@ -26,7 +26,7 @@ impl Default for Appearance {
     }
 }
 
-fn config_path() -> Option<PathBuf> {
+pub(crate) fn config_root() -> Option<PathBuf> {
     let dir = |name| {
         std::env::var_os(name)
             .map(PathBuf::from)
@@ -38,7 +38,11 @@ fn config_path() -> Option<PathBuf> {
     let root = dir("HOME")?.join("Library/Application Support");
     #[cfg(not(any(windows, target_os = "macos")))]
     let root = dir("XDG_CONFIG_HOME").or_else(|| dir("HOME").map(|p| p.join(".config")))?;
-    Some(root.join("acalc").join("appearance.ini"))
+    Some(root)
+}
+
+fn config_path() -> Option<PathBuf> {
+    Some(config_root()?.join("acalc").join("appearance.ini"))
 }
 
 impl Appearance {

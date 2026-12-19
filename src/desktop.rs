@@ -2,10 +2,16 @@
 #[cfg(any(windows, test))]
 mod windows;
 
-#[cfg(windows)]
-pub use windows::detect;
+#[cfg(target_os = "linux")]
+mod linux;
+#[cfg(target_os = "linux")]
+pub use linux::start;
 
-#[cfg(not(windows))]
-pub fn detect() -> crate::typography::Desktop {
-    crate::typography::Desktop::resolve(None, None)
+#[cfg(not(target_os = "linux"))]
+pub fn start() -> impl FnOnce() -> crate::typography::Desktop {
+    #[cfg(windows)]
+    let sizes = windows::detect();
+    #[cfg(not(windows))]
+    let sizes = crate::typography::Desktop::resolve(None, None);
+    move || sizes
 }

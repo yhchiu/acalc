@@ -20,37 +20,49 @@ use eframe::egui;
 
 fn main() -> eframe::Result<()> {
     let started = Instant::now();
+    let sizes = desktop::start();
     // Only the standard keypad is built here. Other modes stay unloaded.
     let session = acalc::engine::session::Session::new();
     let mode = acalc::engine::keymap::Mode::Standard;
     let panel = acalc::engine::keymap::Panel::None;
     let appearance = appearance::Appearance::load();
-    let typo = typography::Typography {
-        prefs: appearance,
-        desktop: desktop::detect(),
+    let configure = |scale: f32| {
+        let typo = typography::Typography {
+            prefs: appearance,
+            desktop: sizes(),
+        };
+        if std::env::var_os("ACALC_TRACE_STARTUP").is_some() {
+            eprintln!(
+                "ACALC_TEXT_GENERAL={} ACALC_TEXT_MENU={}",
+                typo.desktop.general, typo.desktop.menu
+            );
+        }
+        let size = typo.window_size(mode, panel);
+        let minimum = typo.min_window_size(mode, panel);
+        let viewport = egui::ViewportBuilder::default()
+            .with_title("Calculator")
+            .with_inner_size(size * scale)
+            .with_min_inner_size(minimum * scale)
+            .with_resizable(true)
+            .with_icon(egui::IconData::default());
+        (viewport, typo)
     };
-    let size = typo.window_size(mode, panel);
-    let minimum = typo.min_window_size(mode, panel);
-    let viewport = egui::ViewportBuilder::default()
-        .with_title("Calculator")
-        .with_inner_size(size)
-        .with_min_inner_size(minimum)
-        .with_resizable(true)
-        .with_icon(egui::IconData::default());
     #[cfg(any(windows, target_os = "linux", feature = "software-render"))]
     if software::requested() {
-        return software::run(viewport, |ctx| {
+        return software::run(|ctx| {
+            let (viewport, typo) = configure(1.);
             trace_context(started, "software");
-            app::CalculatorApp::new(ctx, session, started, typo)
+            (
+                viewport,
+                app::CalculatorApp::new(ctx, session, started, typo),
+            )
         });
     }
     // eframe creates its native window before the app configures egui's zoom.
     // The software path creates it afterwards and egui-winit scales it for us.
-    let zoom = appearance.zoom_factor();
+    let (viewport, typo) = configure(appearance.zoom_factor());
     let options = eframe::NativeOptions {
-        viewport: viewport
-            .with_inner_size(size * zoom)
-            .with_min_inner_size(minimum * zoom),
+        viewport,
         vsync: true,
         multisampling: 0,
         depth_buffer: 0,

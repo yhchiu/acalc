@@ -28,6 +28,7 @@ dependencies = [
  "egui-winit",
  "epaint_default_fonts",
  "image",
+ "libloading",
  "num-bigint",
  "num-rational",
  "num-traits",

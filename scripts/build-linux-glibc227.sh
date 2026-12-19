@@ -120,6 +120,12 @@ if [[ ! -x "$binary" ]]; then
 fi
 
 if command -v objdump >/dev/null 2>&1; then
+    # Desktop preferences are optional even on minimal X11 installations.
+    needed=$(objdump -p "$binary" | awk '$1 == "NEEDED" { print $2 }')
+    if grep -Eq '^lib(gio-|glib-|gobject-|gtk|Qt)' <<<"$needed"; then
+        echo "error: unexpected desktop runtime dependency" >&2
+        exit 1
+    fi
     versions=$(objdump -T "$binary" | grep -o 'GLIBC_[0-9.]*' | sort -Vu || true)
     if [[ -z "$versions" ]]; then
         echo "error: no GLIBC_ symbols found in ${binary}" >&2
