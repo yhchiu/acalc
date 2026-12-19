@@ -9,6 +9,7 @@ pub struct Desktop {
 }
 
 #[derive(Clone, Copy, Debug)]
+#[cfg_attr(not(test), allow(dead_code))]
 pub enum Size {
     Logical(f32),
     Points(f32),
@@ -71,6 +72,26 @@ pub struct Typography {
 }
 
 impl Typography {
+    pub fn initial(prefs: Appearance) -> Self {
+        let mut desktop = Desktop::resolve(None, None);
+        if !cfg!(test) {
+            desktop.menu = 12.5;
+        }
+        Self { desktop, prefs }
+    }
+
+    // Ascender minus descender plus line gap, in ems. Checked against the
+    // embedded faces in fonts.rs. Reserve rounding room at fractional DPI.
+    pub fn line(self, role: Role) -> f32 {
+        let id = self.font(role);
+        let em = if id.family == eframe::egui::FontFamily::Monospace {
+            1.32
+        } else {
+            1.149
+        };
+        (id.size * em).ceil() + 1.
+    }
+
     pub fn font(self, role: Role) -> FontId {
         use Role::*;
         let prefs = self.prefs;

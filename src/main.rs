@@ -11,7 +11,6 @@ mod layout;
 #[cfg(any(windows, target_os = "linux", feature = "software-render"))]
 mod software;
 mod theme;
-#[cfg(test)]
 mod typography;
 
 use std::time::Instant;
@@ -25,8 +24,9 @@ fn main() -> eframe::Result<()> {
     let mode = acalc::engine::keymap::Mode::Standard;
     let panel = acalc::engine::keymap::Panel::None;
     let appearance = appearance::Appearance::load();
-    let size = layout::window_size(mode, panel, appearance.result);
-    let minimum = layout::min_window_size(mode, panel, appearance.result);
+    let typo = typography::Typography::initial(appearance);
+    let size = typo.window_size(mode, panel);
+    let minimum = typo.min_window_size(mode, panel);
     let viewport = egui::ViewportBuilder::default()
         .with_title("Calculator")
         .with_inner_size(size)
@@ -37,7 +37,7 @@ fn main() -> eframe::Result<()> {
     if software::requested() {
         return software::run(viewport, |ctx| {
             trace_context(started, "software");
-            app::CalculatorApp::new(ctx, session, started, appearance)
+            app::CalculatorApp::new(ctx, session, started, typo)
         });
     }
     // eframe creates its native window before the app configures egui's zoom.
@@ -68,7 +68,7 @@ fn main() -> eframe::Result<()> {
                 &cc.egui_ctx,
                 session,
                 started,
-                appearance,
+                typo,
             )))
         }),
     );

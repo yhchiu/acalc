@@ -5,6 +5,7 @@
 //! empty strip beside its keypad, and a resized window resizes the keys.
 //! This module is plain arithmetic: no allocation, no text layout.
 
+use crate::typography::{Role::*, Typography};
 use acalc::engine::keymap::{Mode, Panel};
 use eframe::egui::{pos2, vec2, Rect, Vec2};
 
@@ -49,25 +50,60 @@ pub struct Spec {
     pub header: f32,
 }
 
-pub fn spec(mode: Mode) -> Spec {
-    match mode {
-        Mode::Standard => Spec {
-            groups: &[5],
-            header: 0.0,
-        },
-        Mode::Scientific => Spec {
-            groups: &[4, 5],
-            header: ANGLE_ROW_H,
-        },
-        // Base and word size, logic and hex digits, integer keypad.
-        Mode::Programmer => Spec {
-            groups: &[1, 3, 5],
-            header: bit_field_height(),
-        },
-        Mode::Statistics => Spec {
-            groups: &[3, 5],
-            header: 0.0,
-        },
+impl Typography {
+    pub fn menu_height(self) -> f32 {
+        if cfg!(test) {
+            MENU_H.max(self.line(Menu) + 8.)
+        } else {
+            MENU_H
+        }
+    }
+    pub fn side_width(self) -> f32 {
+        SIDE_PANEL_W.max((self.desktop.general * 21.).ceil())
+    }
+
+    pub fn key_sizes(self, mode: Mode) -> (Vec2, Vec2) {
+        let base = vec2(KEY_W, KEY_H);
+        if !cfg!(test) {
+            return (MIN_KEY, base);
+        }
+        // The longest single-cell labels are "Qword" and scientific functions.
+        // In Programmer, each three-key track contains four choices.
+        let mut needed = vec2(2.0 * self.font(MemoryKey).size + 6., self.line(Equals) + 6.);
+        match mode {
+            Mode::Programmer => {
+                needed.x = needed.x.max(self.font(Choice).size * 3.25 + 10.);
+                needed.y = needed.y.max(((self.line(Choice) + 4.) * 4. + 2.) / 3.);
+            }
+            Mode::Scientific => needed.x = needed.x.max(self.font(Function).size * 2.7 + 6.),
+            Mode::Statistics | Mode::Standard => {}
+        }
+        let mut min = MIN_KEY.max((needed * 0.85).ceil());
+        let cols: usize = self.spec(mode).groups.iter().sum();
+        min.x = min.x.max((self.desktop.menu * 9.0 + 20.) / cols as f32);
+        (min, base.max(needed.ceil()).max(min))
+    }
+
+    pub fn spec(self, mode: Mode) -> Spec {
+        match mode {
+            Mode::Standard => Spec {
+                groups: &[5],
+                header: 0.0,
+            },
+            Mode::Scientific => Spec {
+                groups: &[4, 5],
+                header: ANGLE_ROW_H.max(self.line(Choice) + 10.),
+            },
+            // Base and word size, logic and hex digits, integer keypad.
+            Mode::Programmer => Spec {
+                groups: &[1, 3, 5],
+                header: bit_field_height(),
+            },
+            Mode::Statistics => Spec {
+                groups: &[3, 5],
+                header: 0.0,
+            },
+        }
     }
 }
 
@@ -89,37 +125,40 @@ pub fn grid_height(rows: usize, key_h: f32) -> f32 {
     rows as f32 * key_h + rows.saturating_sub(1) as f32 * GAP
 }
 
-/// Height taken above the keys inside the central panel.
-pub fn above_keys(mode: Mode, result: u16) -> f32 {
-    let header = spec(mode).header;
-    let header = if header > 0.0 {
-        header + SECTION_GAP
-    } else {
-        0.0
-    };
-    display_height(result) + SECTION_GAP + header
-}
+impl Typography {
+    /// Height taken above the keys inside the central panel.
+    pub fn above_keys(self, mode: Mode) -> f32 {
+        let header = self.spec(mode).header;
+        let header = if header > 0.0 {
+            header + SECTION_GAP
+        } else {
+            0.0
+        };
+        display_height(self.prefs.result) + SECTION_GAP + header
+    }
 
-/// Inner window size that gives every key exactly `KEY_W` x `KEY_H`.
-pub fn window_size(mode: Mode, panel: Panel, result: u16) -> Vec2 {
-    window_size_for(mode, panel, result, vec2(KEY_W, KEY_H))
-}
+    pub fn window_size(self, mode: Mode, panel: Panel) -> Vec2 {
+        self.window_size_for(mode, panel, self.key_sizes(mode).1)
+    }
 
-/// Smallest inner window size before keys drop below `MIN_KEY`.
-pub fn min_window_size(mode: Mode, panel: Panel, result: u16) -> Vec2 {
-    window_size_for(mode, panel, result, MIN_KEY)
-}
+    pub fn min_window_size(self, mode: Mode, panel: Panel) -> Vec2 {
+        self.window_size_for(mode, panel, self.key_sizes(mode).0)
+    }
 
-fn window_size_for(mode: Mode, panel: Panel, result: u16, key: Vec2) -> Vec2 {
-    let s = spec(mode);
-    let w = grid_width(s.groups, key.x) + 2.0 * MARGIN;
-    let h = MENU_H + 2.0 * MARGIN + above_keys(mode, result) + grid_height(ROWS, key.y);
-    let side = if panel == Panel::None {
-        0.0
-    } else {
-        SIDE_PANEL_W
-    };
-    vec2(w + side, h)
+    fn window_size_for(self, mode: Mode, panel: Panel, key: Vec2) -> Vec2 {
+        let s = self.spec(mode);
+        let w = grid_width(s.groups, key.x) + 2.0 * MARGIN;
+        let h =
+            self.menu_height() + 2.0 * MARGIN + self.above_keys(mode) + grid_height(ROWS, key.y);
+        vec2(
+            w + if panel == Panel::None {
+                0.
+            } else {
+                self.side_width()
+            },
+            h,
+        )
+    }
 }
 
 /// Respect the requested zoom whenever the minimum keypad fits. On smaller
@@ -134,7 +173,7 @@ pub fn fit_window(
     let Some(screen) = monitor.filter(|s| s.x > 0.0 && s.y > 0.0) else {
         return (requested, preferred * requested);
     };
-    let room = (screen - vec2(16.0, 64.0) / current).max(minimum / current);
+    let room = (screen - vec2(16.0, 64.0) / current).max(minimum * (0.25 / current));
     let scale = requested.min(room.x / minimum.x).min(room.y / minimum.y);
     (scale, (preferred * scale).min(room))
 }
@@ -158,6 +197,11 @@ impl Grid {
             ((rect.height() - fixed_h) / ROWS as f32).max(MIN_KEY.y),
         );
         Self { rect, key, groups }
+    }
+
+    pub fn label_scale(&self, preferred: Vec2) -> f32 {
+        let ratio = self.key / preferred;
+        ratio.x.min(ratio.y).clamp(0.85, 1.6)
     }
 
     #[cfg(test)]
@@ -225,6 +269,13 @@ pub fn split_v(rect: Rect, count: usize, index: usize, gap: f32) -> Rect {
 mod tests {
     use super::*;
 
+    fn sizes(result: u16) -> Typography {
+        Typography::initial(crate::appearance::Appearance {
+            result,
+            ..Default::default()
+        })
+    }
+
     const MODES: [Mode; 4] = [
         Mode::Standard,
         Mode::Scientific,
@@ -238,7 +289,7 @@ mod tests {
 
     /// The rectangle the keypad gets inside a window of `size`, without a side panel.
     fn keypad_rect(mode: Mode, size: Vec2) -> Rect {
-        let top = MENU_H + MARGIN + above_keys(mode, 100);
+        let top = sizes(100).menu_height() + MARGIN + sizes(100).above_keys(mode);
         Rect::from_min_max(pos2(MARGIN, top), pos2(size.x - MARGIN, size.y - MARGIN))
     }
 
@@ -247,8 +298,8 @@ mod tests {
         let screen = vec2(1280.0, 720.0);
         for mode in MODES {
             for panel in [Panel::None, Panel::History] {
-                let min = min_window_size(mode, panel, 150);
-                let preferred = window_size(mode, panel, 150);
+                let min = sizes(150).min_window_size(mode, panel);
+                let preferred = sizes(150).window_size(mode, panel);
                 let (scale, size) = fit_window(min, preferred, 2.0, Some(screen), 1.0);
                 assert!((1.0..=2.0).contains(&scale));
                 assert!(size.x >= min.x * scale - 0.01 && size.y >= min.y * scale - 0.01);
@@ -264,8 +315,8 @@ mod tests {
     #[test]
     fn default_window_gives_preferred_key_size() {
         for mode in MODES {
-            let size = window_size(mode, Panel::None, 100);
-            let grid = Grid::fit(keypad_rect(mode, size), spec(mode).groups);
+            let size = sizes(100).window_size(mode, Panel::None);
+            let grid = Grid::fit(keypad_rect(mode, size), sizes(100).spec(mode).groups);
             assert!(close(grid.key_size().x, KEY_W), "{mode:?} width");
             assert!(close(grid.key_size().y, KEY_H), "{mode:?} height");
         }
@@ -274,9 +325,12 @@ mod tests {
     #[test]
     fn keypad_reaches_the_right_and_bottom_edges() {
         for mode in MODES {
-            for size in [window_size(mode, Panel::None, 100), vec2(900.0, 760.0)] {
+            for size in [
+                sizes(100).window_size(mode, Panel::None),
+                vec2(900.0, 760.0),
+            ] {
                 let rect = keypad_rect(mode, size);
-                let s = spec(mode);
+                let s = sizes(100).spec(mode);
                 let grid = Grid::fit(rect, s.groups);
                 let cols: usize = s.groups.iter().sum();
                 let all = grid.span(0, 0, cols, ROWS);
@@ -332,8 +386,8 @@ mod tests {
     #[test]
     fn side_panel_only_widens_the_window() {
         for mode in MODES {
-            let plain = window_size(mode, Panel::None, 100);
-            let with_panel = window_size(mode, Panel::History, 100);
+            let plain = sizes(100).window_size(mode, Panel::None);
+            let with_panel = sizes(100).window_size(mode, Panel::History);
             assert!(close(with_panel.x - plain.x, SIDE_PANEL_W));
             assert!(close(with_panel.y, plain.y));
         }
@@ -342,9 +396,37 @@ mod tests {
     #[test]
     fn minimum_window_is_smaller_than_default() {
         for mode in MODES {
-            let min = min_window_size(mode, Panel::None, 100);
-            let default = window_size(mode, Panel::None, 100);
+            let min = sizes(100).min_window_size(mode, Panel::None);
+            let default = sizes(100).window_size(mode, Panel::None);
             assert!(min.x < default.x && min.y < default.y, "{mode:?}");
+        }
+    }
+}
+
+#[test]
+fn natural_key_size_is_the_reference_for_all_spans() {
+    for keys in [80, 100, 150] {
+        for mode in [
+            Mode::Standard,
+            Mode::Scientific,
+            Mode::Programmer,
+            Mode::Statistics,
+        ] {
+            let mut t = Typography::initial(crate::appearance::Appearance {
+                keys,
+                ..Default::default()
+            });
+            t.desktop.general = 16.;
+            let (minimum, natural) = t.key_sizes(mode);
+            for key in [minimum, natural] {
+                let groups = t.spec(mode).groups;
+                let size = vec2(grid_width(groups, key.x), grid_height(ROWS, key.y));
+                let grid = Grid::fit(Rect::from_min_size(pos2(0., 0.), size), groups);
+                assert!((grid.key_size() - key).length() < 0.01);
+                if key == natural {
+                    assert!((grid.label_scale(natural) - 1.).abs() < 0.001);
+                }
+            }
         }
     }
 }
