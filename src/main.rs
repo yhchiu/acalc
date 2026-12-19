@@ -11,6 +11,8 @@ mod layout;
 #[cfg(any(windows, target_os = "linux", feature = "software-render"))]
 mod software;
 mod theme;
+#[cfg(test)]
+mod typography;
 
 use std::time::Instant;
 

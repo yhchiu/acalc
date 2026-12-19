@@ -117,6 +117,7 @@ mod tests {
         for zoom in ZOOM_LEVELS {
             prefs.zoom = zoom;
             prefs.write(&path).unwrap();
+            assert_eq!(fs::read_to_string(&path).unwrap().lines().count(), 4);
             assert_eq!(Appearance::read(&path).unwrap(), prefs);
         }
         fs::write(
