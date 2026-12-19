@@ -8,6 +8,7 @@ readme = "README.md"
 license = "MIT"
 
 [dependencies]
+epaint_default_fonts = "0.29.1"
 arboard = { version = "3", default-features = false }
 bigdecimal = "0.4"
 eframe = { version = "0.29.1", default-features = false, features = ["default_fonts", "glow", "wayland", "x11"] }
@@ -31,6 +32,9 @@ x11rb = "0.13"
 
 [target.'cfg(windows)'.dev-dependencies]
 windows-sys = { version = "0.61", features = ["Win32_Graphics_Gdi", "Win32_UI_Input_KeyboardAndMouse", "Win32_UI_WindowsAndMessaging"] }
+
+[dev-dependencies]
+ttf-parser = "0.25"
 
 [features]
 software-render = ["dep:egui-winit", "dep:softbuffer", "softbuffer/x11", "softbuffer/x11-dlopen", "egui-winit/x11"]
