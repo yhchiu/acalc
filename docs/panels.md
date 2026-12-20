@@ -1,0 +1,27 @@
+# Side panels and worksheets
+
+[acalc](../README.md) · [繁體中文](panels.zh-TW.md)
+
+Open one panel at a time from **View**. Choose **View → Basic** or press `Ctrl+F4` to return to the keypad alone.
+
+## History · Ctrl+H
+
+Click a result to bring it back to the display. Standard, Scientific and Statistics share the session history. Programmer calculations are excluded. Press `Ctrl+Shift+D` to clear the list. History disappears when you quit.
+
+## Unit conversion · Ctrl+U
+
+Choose a category and set **From** and **To**. Type in the panel’s **Value** field. For example, select **Length → Meters → Inches** and enter `1.27` to get `50` inches.
+
+![Unit conversion panel showing 1.27 meters as 50 inches](images/conversion.png)
+
+Other categories include angle, area, energy, power, pressure, temperature, time, velocity, volume and weight/mass.
+
+## Date calculation · Ctrl+E
+
+Enter **From** and **To** dates to see the interval. Valid years range from 1601 through 9999. To shift the **From** date, enter positive or negative values in **Years**, **Months** and **Days**. For example, starting from 2024-03-01, set **Days** to `-1` and leave the others at `0` to get 2024-02-29.
+
+## Worksheets
+
+Choose **View → Worksheets** and select **Mortgage**, **Vehicle lease** or either **Fuel economy** worksheet. Select the unknown under **Solve for**, enter the remaining values and click **Calculate**. Mortgage terms use years and lease terms use months.
+
+For example, choose **Fuel economy (L/100 km)** and solve for **Economy**. Enter `500` km and `35` liters to get `7` L/100 km. The **mpg** worksheet uses miles and gallons.

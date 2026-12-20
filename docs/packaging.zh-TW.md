@@ -1,6 +1,6 @@
 # 製作安裝檔與壓縮檔
 
-[acalc](../README.md) · [English](packaging.md)
+[acalc](../README.zh-TW.md) · [English](packaging.md)
 
 請在專案根目錄執行腳本，並使用 Python 3.11 以上版本。腳本會從 [Cargo.toml](../Cargo.toml) 讀取版本號。
 

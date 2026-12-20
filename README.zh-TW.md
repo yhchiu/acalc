@@ -1,0 +1,48 @@
+# acalc
+
+[English](README.md) · 繁體中文
+
+acalc 是適用於 Windows、Linux 和 macOS 的原生桌面計算機，沿用 Windows 7 小算盤的模式與快捷鍵。
+
+## 特色
+
+- 以分數精確運算，`0.1 + 0.2` 得到 `0.3`，`1 ÷ 3 × 3` 也能得到 `1`。
+- 提供四種運算模式，支援日常加減乘除，也能逐位編輯 64 位元整數。
+- 在按鍵區旁查看歷程記錄、換算單位或計算日期差。
+- 可選擇字型，並分別調整按鍵文字和結果的大小。
+
+![標準模式與三筆歷程記錄，畫面顯示 0.1 + 0.2 = 0.3](docs/images/history.png)
+
+## 安裝
+
+建議從 **[GitHub Releases 下載最新版本](https://github.com/yhchiu/acalc/releases/latest)**，在 **Assets** 選擇適合的檔案。請將下列指令中的 `1.0.0` 換成下載的版本號。
+
+| 平台 | 安裝方式 | 免安裝版 |
+|---|---|---|
+| Windows x64 | 執行檔名以 `-setup.exe` 結尾的安裝程式。 | 直接執行另一個 `.exe`。 |
+| macOS（Apple 晶片或 Intel） | 開啟 `.dmg`，將 acalc 拖到「應用程式」。 | 解開 `.app.zip`，開啟 `acalc.app`。 |
+| Debian / Ubuntu | `sudo apt install ./acalc-1.0.0-linux-amd64.deb` | 解開 x86-64 的 `.tar.gz`，執行 `./acalc`。 |
+| Fedora / RHEL | `sudo dnf install ./acalc-1.0.0-linux-x86_64.rpm` | 使用同一份 Linux 壓縮檔。 |
+
+Windows 版未簽署，可能出現 SmartScreen 警告。macOS 版採臨時簽署，未經 Apple 公證，Gatekeeper 可能會阻擋開啟。
+
+[系統需求、校驗碼與更新](docs/installation.zh-TW.md) · [自行編譯](docs/building.zh-TW.md)
+
+## 使用方法
+
+點選按鍵，或用鍵盤輸入算式後按 `Enter`。從 **View** 選單或用快捷鍵切換模式。試著在前兩種模式輸入 `2 + 3 * 4`，比較運算順序。
+
+| 快捷鍵 | 模式 | 操作範例 |
+|---|---|---|
+| `Alt+1` | Standard（標準） | 從左到右計算，得到 `20`。 |
+| `Alt+2` | Scientific（科學） | 先乘除後加減，得到 `14`。 |
+| `Alt+3` | Programmer（程式設計師） | 在 **Dec** 輸入 `42`，切到 **Hex** 就會顯示 `2A`。 |
+| `Alt+4` | Statistics（統計） | 每筆輸入後按 **Add**，下一筆前按 **CE**。最後按 **avg** 求平均值。 |
+
+按 `Ctrl+H` 開啟歷程記錄，點選先前的結果即可再次使用。按 `Ctrl+U` 換算單位，按 `Ctrl+E` 計算日期差，按 `Ctrl+F4` 關閉側欄。macOS 可用 Command 代替 Ctrl、Option 代替 Alt。
+
+[運算模式](docs/modes.zh-TW.md) · [側欄與工作表](docs/panels.zh-TW.md) · [快捷鍵](docs/shortcuts.zh-TW.md) · [外觀設定](docs/appearance.zh-TW.md) · [繪圖方式](docs/rendering.zh-TW.md)
+
+---
+
+[測試](docs/testing.zh-TW.md) · [封裝](docs/packaging.zh-TW.md) · [發布版本](docs/releasing.zh-TW.md) · [內建字型](docs/fonts.zh-TW.md) · [GNU GPL 授權（僅第 3 版）](LICENSE)

@@ -1,6 +1,6 @@
 # 內建字型
 
-[acalc](../README.md) · [English](fonts.md)
+[acalc](../README.zh-TW.md) · [English](fonts.md)
 
 acalc 內嵌兩套未修改的靜態字型，備援符號來自 `epaint_default_fonts` 0.29.1。各字型沿用原授權，可在 **Help → About Calculator → Font licenses** 離線閱讀。同一視窗也提供 [acalc 的 GPL v3 授權全文](../LICENSE)。
 

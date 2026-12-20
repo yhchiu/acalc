@@ -1,6 +1,6 @@
 # 測試 acalc
 
-[acalc](../README.md) · [English](testing.md)
+[acalc](../README.zh-TW.md) · [English](testing.md)
 
 安裝[編譯所需工具](building.zh-TW.md)後，在專案根目錄執行 `cargo test --locked`，測試計算功能、版面與繪圖。Windows 也會實際啟動程式。
 

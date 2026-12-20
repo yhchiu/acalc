@@ -1,6 +1,6 @@
 # 自行編譯
 
-[acalc](../README.md) · [English](building.md)
+[acalc](../README.zh-TW.md) · [English](building.md)
 
 安裝含 Cargo 的 Rust 穩定版。[Cargo.toml](../Cargo.toml) 指定的最低版本是 Rust 1.85，CI 使用最新穩定版。以下指令都在專案根目錄執行。
 

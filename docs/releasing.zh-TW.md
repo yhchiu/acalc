@@ -1,6 +1,6 @@
 # 發布 GitHub Release
 
-[acalc](../README.md) · [English](releasing.md)
+[acalc](../README.zh-TW.md) · [English](releasing.md)
 
 ## 設定版本
 
