@@ -8,6 +8,20 @@ acalc 是一個原生桌面計算機，模式、選單與按鍵對應 Windows 7 
 
 Windows 和 Linux 預設使用 CPU 繪圖，不需要 OpenGL 2.0。Linux 同時支援 X11 和原生 Wayland。若要使用 OpenGL，啟動前可設定環境變數 `ACALC_RENDERER=opengl`。
 
+## Install
+
+Choose a 64-bit download from GitHub Releases. The version is shown in **Help → About Calculator**.
+
+| Platform | Installer | Portable |
+|---|---|---|
+| Windows | Run the unsigned `-setup.exe` for the current user. Windows may show a SmartScreen warning. | Run the other `.exe` directly. |
+| Debian / Ubuntu | `sudo apt install ./acalc-1.0.0-linux-amd64.deb` | Extract the Linux `.tar.gz` and run `./acalc`. |
+| Fedora / RHEL | `sudo dnf install ./acalc-1.0.0-linux-x86_64.rpm` | Use the same Linux tarball. |
+
+Substitute the downloaded version in these examples. Close acalc before upgrading. Windows Setup installs under `%LOCALAPPDATA%\Programs\acalc`, adds a Start menu entry and offers a desktop shortcut. Run Setup again to upgrade. Uninstall through Windows Settings or Control Panel. Linux packages install `/usr/bin/acalc`, a desktop entry and an icon. Use `sudo apt remove acalc` or `sudo dnf remove acalc` to uninstall. User appearance settings survive removal.
+
+Compare the downloaded file with its entry in `SHA256SUMS.txt` using `Get-FileHash` in PowerShell or `sha256sum` on Linux.
+
 ## Build
 
 Install a stable Rust toolchain (1.85 or newer; current stable is the version CI uses).
@@ -74,6 +88,32 @@ and reads the import table. The script rejects the executable if it imports a DL
 - `dist/acalc-windows-x86_64.exe`
 
 The executable is self-contained: it needs only DLLs that come with Windows. Linux CI runs this same script.
+
+### Build installers and publish a release
+
+On Linux x86_64, run both portable build scripts above from the same checkout first. Install Python 3.11+ and the packaging tools, then use the following commands from the repository root.
+
+```sh
+sudo apt-get install nsis dpkg rpm desktop-file-utils
+./scripts/package-windows.sh
+./scripts/package-linux.sh
+./tests/packaging/release.sh
+./scripts/stage-release.sh "v$(python3 scripts/version.py)"
+```
+
+Staging creates a fresh `dist/release/` containing five versioned downloads and their checksums. Pass a new output directory as the second argument to stage again. Only stable three-part versions are supported.
+
+Pushes and pull requests build the portable and installable files as Actions artifacts. Windows CI checks version resources, silent install, reinstall, startup and removal on a current Windows runner. Linux CI installs into temporary roots, compares the installed files, starts each calculator under Xvfb and removes it. These isolated tests use the host libraries and skip package dependency resolution.
+
+To publish, update `package.version` in `Cargo.toml`, refresh `Cargo.lock` with `cargo check` and commit both if changed. From the intended release commit, push the matching tag.
+
+```sh
+tag="v$(python3 scripts/version.py)"
+git tag "$tag"
+git push origin "$tag"
+```
+
+A pushed `v` tag must exactly match the Cargo version (for example, `v1.0.0`). Only after the build, test and GUI jobs pass does the release job verify the downloaded checksums and create a GitHub Release with generated notes. It uses the built-in GitHub token with write access limited to that job. An existing release is never overwritten.
 
 ### System requirements
 
