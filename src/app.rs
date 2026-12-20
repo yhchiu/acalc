@@ -138,11 +138,15 @@ impl CalculatorApp {
     }
 
     fn handle_input(&mut self, ctx: &egui::Context) {
+        // A single frame may contain several edits and a clipboard shortcut.
+        // Keep their order when applying them outside the egui input lock.
+        enum InputAction {
+            Command(Command),
+            Paste(String),
+        }
         let editing = self.editing_panel;
         let mode = self.session.mode();
-        let mut commands = Vec::new();
-        let mut pasted = None;
-        let mut copied = false;
+        let mut actions = Vec::new();
         ctx.input(|input| {
             let mods_now = mods_of(input.modifiers);
             let mut key_mods = None;
@@ -151,15 +155,11 @@ impl CalculatorApp {
                 // may already be released by the time this frame is drawn.
                 let text_mods = key_mods.take().unwrap_or(mods_now);
                 match event {
-                    egui::Event::Copy => {
-                        if !editing {
-                            copied = true;
-                        }
+                    egui::Event::Copy if !editing => {
+                        actions.push(InputAction::Command(Command::Copy));
                     }
-                    egui::Event::Paste(text) => {
-                        if !editing {
-                            pasted = Some(text.clone());
-                        }
+                    egui::Event::Paste(text) if !editing => {
+                        actions.push(InputAction::Paste(text.clone()));
                     }
                     egui::Event::Text(text) => {
                         if editing || text_mods.ctrl || text_mods.alt {
@@ -167,7 +167,7 @@ impl CalculatorApp {
                         }
                         for ch in text.chars() {
                             if let Some(cmd) = map_key(Mods::NONE, KeyId::Char(ch), mode) {
-                                commands.push(cmd);
+                                actions.push(InputAction::Command(cmd));
                             }
                         }
                     }
@@ -196,25 +196,21 @@ impl CalculatorApp {
                             if editing && !is_global(cmd) {
                                 continue;
                             }
-                            commands.push(cmd);
+                            actions.push(InputAction::Command(cmd));
                         }
                     }
                     _ => {}
                 }
             }
         });
-        if copied {
-            if let Effect::Copy(text) = self.session.apply(Command::Copy) {
-                ctx.copy_text(text);
-            }
-        }
-        if let Some(text) = pasted {
-            self.session.paste(&text);
-        }
-        for cmd in commands {
-            let effect = self.session.apply(cmd);
-            if let Effect::Copy(text) = effect {
-                ctx.copy_text(text);
+        for action in actions {
+            match action {
+                InputAction::Command(cmd) => {
+                    if let Effect::Copy(text) = self.session.apply(cmd) {
+                        ctx.copy_text(text);
+                    }
+                }
+                InputAction::Paste(text) => self.session.paste(&text),
             }
         }
     }
@@ -1401,6 +1397,42 @@ fn is_global(cmd: Command) -> bool {
 
 fn read_clipboard() -> Option<String> {
     arboard::Clipboard::new().ok()?.get_text().ok()
+}
+
+#[test]
+fn copy_uses_the_value_at_its_position_in_the_input_frame() {
+    let ctx = egui::Context::default();
+    let mut session = Session::new();
+    session.set_mode(Mode::Programmer);
+    for cmd in [Command::Qword, Command::Digit(1), Command::Negate] {
+        session.apply(cmd);
+    }
+    let mut app = CalculatorApp::new(
+        &ctx,
+        session,
+        Instant::now(),
+        Typography::initial(Appearance::default()),
+    );
+    let press = |key| egui::Event::Key {
+        key,
+        physical_key: None,
+        pressed: true,
+        repeat: false,
+        modifiers: egui::Modifiers::NONE,
+    };
+    // A slow frame can contain the base switch, scrolling, copy and the next edit.
+    let input = egui::RawInput {
+        events: vec![
+            press(egui::Key::F8),
+            press(egui::Key::Home),
+            egui::Event::Copy,
+            egui::Event::Paste("0".into()),
+        ],
+        ..Default::default()
+    };
+    let out = ctx.run(input, |ctx| app.handle_input(ctx));
+    assert_eq!(out.platform_output.copied_text, "1".repeat(64));
+    assert_eq!(app.session.display(), "0");
 }
 
 #[test]
