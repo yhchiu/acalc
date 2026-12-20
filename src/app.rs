@@ -1092,7 +1092,7 @@ impl CalculatorApp {
             .collapsible(false)
             .resizable(false)
             .show(ctx, |ui| {
-                ui.label("acalc");
+                ui.label(concat!("acalc ", env!("CARGO_PKG_VERSION")));
                 ui.label("A native calculator modeled on Windows 7 / Server 2012 Calculator.");
                 ui.label("Standard arithmetic is left to right. Scientific mode uses precedence.");
                 ui.collapsing("Font licenses", |ui| {
