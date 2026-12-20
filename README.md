@@ -103,7 +103,7 @@ sudo apt-get install nsis dpkg rpm desktop-file-utils
 
 Staging creates a fresh `dist/release/` containing five versioned downloads and their checksums. Pass a new output directory as the second argument to stage again. Only stable three-part versions are supported.
 
-Pushes and pull requests build the portable and installable files as Actions artifacts. Windows CI checks version resources, silent install, reinstall, startup and removal on a current Windows runner. Linux CI installs into temporary roots, compares the installed files, starts each calculator under Xvfb and removes it. These isolated tests use the host libraries and skip package dependency resolution.
+Pushes and pull requests build the portable and installable files as Actions artifacts. The Linux builder checks both Windows executables for incompatible Windows 7 imports. Windows CI checks version resources, silent install, reinstall, startup and removal on a current Windows runner. Linux CI installs into temporary roots, compares the installed files, starts each calculator under Xvfb and removes it. These isolated tests use the host libraries and skip package dependency resolution.
 
 To publish, update `package.version` in `Cargo.toml`, refresh `Cargo.lock` with `cargo check` and commit both if changed. From the intended release commit, push the matching tag.
 
