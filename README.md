@@ -108,7 +108,7 @@ By default the script signs locally without credentials. For a Developer ID buil
 
 ### Build installers and publish a release
 
-On Linux x86_64, run both portable build scripts above from the same checkout first. Install Python 3.11+ and the packaging tools, then use the following commands from the repository root.
+On Linux x86_64, run the Windows and Linux portable build scripts above. For a full local release, copy the two macOS packages from the same commit into `dist/macos/` before staging. Install Python 3.11+ and the packaging tools, then use the following commands from the repository root.
 
 ```sh
 sudo apt-get install nsis dpkg rpm desktop-file-utils
@@ -118,9 +118,9 @@ sudo apt-get install nsis dpkg rpm desktop-file-utils
 ./scripts/stage-release.sh "v$(python3 scripts/version.py)"
 ```
 
-Staging creates a fresh `dist/release/` containing five versioned downloads and their checksums. Pass a new output directory as the second argument to stage again. Only stable three-part versions are supported.
+Staging creates a fresh `dist/release/` containing seven versioned downloads and their checksums. Staging fails if any required package is missing or empty. The release script test uses isolated sample files. Pass a new output directory as the second argument to stage again. Only stable three-part versions are supported.
 
-Pushes and pull requests build the portable and installable files as Actions artifacts. The Linux builder checks both Windows executables for incompatible Windows 7 imports. Windows CI checks version resources, silent install, reinstall, startup and removal on a current Windows runner. Linux CI installs into temporary roots, compares the installed files, starts each calculator under Xvfb and removes it. These isolated tests use the host libraries and skip package dependency resolution.
+Pushes and pull requests build the portable and installable files as Actions artifacts. The macOS runner uploads its tested DMG and ZIP as `release-macos`. A separate job combines them with the Windows and Linux artifacts for a single checksum manifest. The Linux builder checks both Windows executables for incompatible Windows 7 imports. Windows CI checks version resources, silent install, reinstall, startup and removal on a current Windows runner. Linux CI installs into temporary roots, compares the installed files, starts each calculator under Xvfb and removes it. These isolated tests use the host libraries and skip package dependency resolution.
 
 To publish, update `package.version` in `Cargo.toml`, refresh `Cargo.lock` with `cargo check` and commit both if changed. From the intended release commit, push the matching tag.
 
