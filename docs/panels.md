@@ -8,6 +8,8 @@ Open one panel at a time from **View**. Choose **View → Basic** or press `Ctrl
 
 Click a result to bring it back to the display. Standard, Scientific and Statistics share the session history. Programmer calculations are excluded. Press `Ctrl+Shift+D` to clear the list. History disappears when you quit.
 
+![Standard mode with three calculations in History, including 0.1 + 0.2 = 0.3](images/history.png)
+
 ## Unit conversion · Ctrl+U
 
 Choose a category and set **From** and **To**. Type in the panel’s **Value** field. For example, select **Length → Meters → Inches** and enter `1.27` to get `50` inches.

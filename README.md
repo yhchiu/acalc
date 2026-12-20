@@ -11,7 +11,7 @@ A native desktop calculator for Windows, Linux and macOS with the familiar modes
 - Keep previous results, convert units or compare dates alongside the keypad.
 - Adjust the font, key labels and result size independently.
 
-![Standard mode with three calculations in History, including 0.1 + 0.2 = 0.3](docs/images/history.png)
+![Standard mode showing 0.1 + 0.2 = 0.3 with the View menu open](docs/images/view-menu.png)
 
 ## Install
 

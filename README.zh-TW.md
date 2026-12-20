@@ -11,7 +11,7 @@ acalc 是適用於 Windows、Linux 和 macOS 的原生桌面計算機，沿用 W
 - 在按鍵區旁查看歷程記錄、換算單位或計算日期差。
 - 可選擇字型，並分別調整按鍵文字和結果的大小。
 
-![標準模式與三筆歷程記錄，畫面顯示 0.1 + 0.2 = 0.3](docs/images/history.png)
+![標準模式顯示 0.1 + 0.2 = 0.3，並展開 View 選單](docs/images/view-menu.png)
 
 ## 安裝
 
