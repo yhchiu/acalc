@@ -4,7 +4,7 @@
 
 ## 工作
 
-- [x] 延伸 [GUI 測試](../../../../tests/gui/main.rs)與[工作流程](../../../../.github/workflows/build.yml)。沿用獨立設定目錄、剪貼簿和失敗截圖機制。依[現有指令](../../../../README.md#gui-regression-and-smoke-tests)用 `ACALC_TEST_BINARY` 指向實際腳本產物。Linux 解開發行壓縮檔再測，Windows 使用可攜版 exe。
+- [x] 延伸 [GUI 測試](../../../../tests/gui/main.rs)與[工作流程](../../../../.github/workflows/build.yml)。沿用獨立設定目錄、剪貼簿和失敗截圖機制。依[現有指令](../../../testing.zh-TW.md)用 `ACALC_TEST_BINARY` 指向實際腳本產物。Linux 解開發行壓縮檔再測，Windows 使用可攜版 exe。
 - [x] 確認外觀測試的相對視窗尺寸檢查適用於新版。螢幕空間足夠時維持 125% 到 100% 的比例驗證，空間不足時檢查臨時倍率、可操作性及偏好未被覆寫。保留模式更新與重啟還原的獨立斷言。
 - [x] 更新 [README](../../../../README.md) 的外觀、桌面字級、回退、可攜版與授權說明。列出保留的設定格式、重新啟動生效的項目和已知平台限制。附去識別化的量測摘要，不提交原始日誌或截圖。
 

@@ -25,112 +25,7 @@ The macOS builds in GitHub Actions are ad-hoc signed and have no Apple notarizat
 
 Compare the downloaded file with its entry in `SHA256SUMS.txt` using `Get-FileHash` in PowerShell, `sha256sum` on Linux or `shasum -a 256` on macOS.
 
-## Build
-
-Install a stable Rust toolchain (1.85 or newer; current stable is the version CI uses).
-
-Linux also needs the window-system libraries:
-
-```sh
-sudo apt-get install \
-  libx11-dev libxcb1-dev libxkbcommon-dev libxkbcommon-x11-dev \
-  libgl1-mesa-dev libegl1-mesa-dev libwayland-dev
-```
-
-Then, from this directory:
-
-```sh
-cargo test --locked
-cargo build --release --locked
-cargo run --release
-```
-
-On Windows, MSVC builds use the Windows SDK's `rc.exe` and MinGW builds use `windres` to embed the executable icon. On macOS, no additional icon tools are needed. `cargo build --release` produces `target/release/acalc` (on Windows, `target/release/acalc.exe`). That Linux binary is linked against the glibc on the build machine.
-
-### Portable Linux binary (glibc 2.27+)
-
-To build an x86_64 binary that runs on Debian 10+, Ubuntu 18.04/20.04+, and CentOS, Rocky, or AlmaLinux 8+, run:
-
-```sh
-./scripts/build-linux-glibc227.sh
-```
-
-The script checks for `cargo`, `zig`, `cargo-zigbuild`, and the `x86_64-unknown-linux-gnu` Rust target. If one is missing, it prints the install command and stops. It then runs:
-
-```sh
-cargo zigbuild --release --locked --target x86_64-unknown-linux-gnu.2.27
-```
-
-When `objdump` is installed, the script rejects the binary if any `GLIBC_` symbol is newer than 2.27. Outputs:
-
-- `target/x86_64-unknown-linux-gnu/release/acalc`
-- `dist/acalc-linux-x86_64-glibc227.tar.gz`
-
-`dist/` is gitignored. Tested tool versions are Zig 0.17.1 and cargo-zigbuild 0.25.0. Linux CI uses this same build and checks the glibc symbol versions.
-
-### Portable Windows executable (Windows 7 SP1+)
-
-`cargo build --release` on Windows, or `--target x86_64-pc-windows-gnu` from Linux, uses stable Rust, whose standard library calls `ProcessPrng` and `WaitOnAddress`. That executable needs Windows 10 / Server 2016 or newer.
-
-To build one `acalc.exe` that also runs on Windows 7 SP1, Server 2008 R2, Windows 8/8.1, and Server 2012/2012 R2, run on Linux:
-
-```sh
-./scripts/build-windows.sh
-```
-
-The script uses the tier-3 `x86_64-win7-windows-gnu` target, which rebuilds the standard library on a pinned nightly (`nightly-2026-12-18` with `rust-src`), and links with MinGW-w64. It checks for `rustup`, that nightly, `x86_64-w64-mingw32-gcc`, `x86_64-w64-mingw32-windres`, and `x86_64-w64-mingw32-objdump` (or `llvm-objdump`). If one is missing, it prints the install command and stops. It then runs:
-
-```sh
-cargo +nightly-2026-12-18 build -Z build-std=std,panic_abort \
-  --release --locked --target x86_64-win7-windows-gnu
-```
-
-and reads the import table. The script rejects the executable if it imports a DLL that Windows 7 SP1 does not ship (such as an `api-ms-win-*` API set, `bcryptprimitives.dll`, or a MinGW runtime DLL) or a function added after Windows 7 (such as `ProcessPrng`, `WaitOnAddress`, or `GetDpiForWindow`). Outputs:
-
-- `target/x86_64-win7-windows-gnu/release/acalc.exe`
-- `dist/acalc-windows-x86_64.exe`
-
-The executable is self-contained: it needs only DLLs that come with Windows. Linux CI runs this same script.
-
-### macOS Universal 2
-
-On macOS with Xcode command line tools, Rust via rustup and Python 3.11 or later, run the following commands from the project root.
-
-```sh
-rustup target add aarch64-apple-darwin x86_64-apple-darwin
-./scripts/package-macos.sh
-./tests/packaging/macos.sh
-```
-
-The script targets macOS 11.0, merges both executables and creates a single app bundle with a Cargo-derived version and the embedded calculator icon. It writes the drag-and-drop DMG and portable app ZIP to `dist/macos/`. The test needs a graphical login session. It mounts the DMG read-only, compares the copied app with the extracted ZIP, checks both architectures and signatures, and starts and closes each copy on the host architecture using temporary preferences.
-
-By default the script signs locally without credentials. For a Developer ID build, set `MACOS_SIGN_IDENTITY` to a Developer ID Application identity in the keychain. Set `MACOS_NOTARY_PROFILE` only to request submission to Apple with an existing notarytool keychain profile. This submits the app archive and disk image, staples tickets to the app and DMG, checks Gatekeeper and packages the stapled app in the final ZIP. Keep signing credentials out of pull request builds.
-
-### Build installers and publish a release
-
-On Linux x86_64, run the Windows and Linux portable build scripts above. For a full local release, copy the two macOS packages from the same commit into `dist/macos/` before staging. Install Python 3.11+ and the packaging tools, then use the following commands from the repository root.
-
-```sh
-sudo apt-get install nsis dpkg rpm desktop-file-utils
-./scripts/package-windows.sh
-./scripts/package-linux.sh
-./tests/packaging/release.sh
-./scripts/stage-release.sh "v$(python3 scripts/version.py)"
-```
-
-Staging creates a fresh `dist/release/` containing seven versioned downloads and their checksums. Staging fails if any required package is missing or empty. The release script test uses isolated sample files. Pass a new output directory as the second argument to stage again. Only stable three-part versions are supported.
-
-Pushes and pull requests build the portable and installable files as Actions artifacts. The macOS runner uploads its tested DMG and ZIP as `release-macos`. A separate job combines them with the Windows and Linux artifacts for a single checksum manifest. The Linux builder checks both Windows executables for incompatible Windows 7 imports. Windows CI checks version resources, silent install, reinstall, startup and removal on a current Windows runner. Linux CI installs into temporary roots, compares the installed files, starts each calculator under Xvfb and removes it. These isolated tests use the host libraries and skip package dependency resolution.
-
-To publish, update `package.version` in `Cargo.toml`, refresh `Cargo.lock` with `cargo check` and commit both if changed. From the intended release commit, push the matching tag.
-
-```sh
-tag="v$(python3 scripts/version.py)"
-git tag "$tag"
-git push origin "$tag"
-```
-
-A pushed `v` tag must exactly match the Cargo version (for example, `v1.0.0`). Only after the build, test and GUI jobs pass does the release job verify the downloaded checksums and create a GitHub Release with generated notes. It uses the built-in GitHub token with write access limited to that job. An existing release is never overwritten.
+[Build from source](docs/building.md) · [Test](docs/testing.md) · [Package](docs/packaging.md) · [Release](docs/releasing.md)
 
 ### System requirements
 
@@ -175,45 +70,6 @@ Set `ACALC_TRACE_STARTUP=1` to print the selected renderer and startup timings t
 - `ACALC_CONTEXT_MS` measures time until the UI context is ready.
 - `ACALC_FIRST_FRAME_MS` measures time until the app starts building its first frame.
 
-## GUI regression and smoke tests
-
-GitHub Actions runs the portable builds on Windows, X11 (Xvfb), and native Wayland (headless Sway with Xwayland disabled). The startup test gives the child process 10 seconds to show its window without input. The smoke test checks the keypad, types `12+30=`, verifies that Ctrl+C copies `42`, and switches to Programmer with Alt+3. A second copy verifies that the display resets to `0` without entering the shortcut digit. The test checks the new window dimensions, two rows of bits, the bottom-right equals key and the distribution of light and dark areas. It converts −1 to Qword binary, moves to the beginning with Home and checks that the clipboard still holds all 64 ones. These checks tolerate differences in fonts and DPI. All GUI tests request a normal close and require a successful exit within 5 seconds.
-
-The appearance test launches with the built-in monospace font, large labels and 125% zoom. It resets zoom with Ctrl+0 and checks the saved settings and window size after a restart. Each GUI test uses a temporary configuration directory. CI also runs X11 at 512 × 384 and checks that fitting the screen preserves the saved zoom. The XSettings test owns a temporary selection on an isolated Xvfb server. Both Linux backends check that changes to an isolated KDE settings file take effect after a restart.
-
-To repeat the Linux tests after building the tarball, run the following as a regular user. Each test desktop has its own clipboard.
-
-```sh
-sudo apt-get install xvfb xauth xdotool xclip libxkbcommon-x11-0 \
-  sway grim wtype wl-clipboard libwayland-cursor0
-tar -xzf dist/acalc-linux-x86_64-glibc227.tar.gz -C dist acalc
-(
-  set -e
-  export ACALC_TEST_BINARY="$PWD/dist/acalc"
-  cargo test --locked --test gui --no-run
-  for desktop in x11 wayland; do
-    ACALC_SCREENSHOTS="target/gui-screenshots/$desktop" \
-      ./scripts/with-linux-display.sh "$desktop" \
-      cargo test --locked --test gui -- --include-ignored --test-threads=1
-  done
-  ACALC_TEST_SMALL_SCREEN=1 ACALC_SCREENSHOTS=target/gui-screenshots/small \
-    ./scripts/with-linux-display.sh x11 \
-    cargo test --locked --test gui -- --include-ignored --test-threads=1
-  ./scripts/with-linux-display.sh x11 \
-    cargo test --locked --bin acalc -- --ignored isolated_manager
-)
-```
-
-On Windows, copy the portable executable to `dist` and run PowerShell in an unlocked, disposable desktop session with a US keyboard layout. The smoke test sends keystrokes and replaces the clipboard.
-
-```powershell
-$env:ACALC_TEST_BINARY = (Resolve-Path dist/acalc-windows-x86_64.exe).Path
-$env:ACALC_SCREENSHOTS = "target/gui-screenshots/windows"
-cargo test --locked --test gui -- --include-ignored --test-threads=1
-```
-
-The commands save PNGs in `ACALC_SCREENSHOTS`. On failure, Actions retains available screenshots for seven days in `gui-failure-windows`, `gui-failure-x11`, or `gui-failure-wayland`. Plain `cargo test` also runs the startup test on Windows. The Linux desktop tests and the packaged release tests require explicit opt-in.
-
 ## Modes
 
 View menu, or Alt+1 Standard, Alt+2 Scientific, Alt+3 Programmer, Alt+4 Statistics.
@@ -253,7 +109,7 @@ At startup acalc reads the desktop text size once. Restart after changing deskto
 | KDE Plasma | General and menu sizes from the General section of kdeglobals in the user configuration directory. |
 | Other desktops | X11 can supply a missing general size through Gtk/FontName in XSettings. Native Wayland skips X11. macOS uses the shared defaults. |
 
-Linux gives the optional lookup up to 20 ms. Missing, late or unusable settings use the fallback. The portable executables carry [Ubuntu Regular, JetBrains Mono NL and symbol fallback fonts](fonts/README.md). Open **Help → About Calculator → Font licenses** for their licenses offline. Both builds skip system font discovery. The bit display, indexes and statistics rows always use JetBrains Mono NL.
+Linux gives the optional lookup up to 20 ms. Missing, late or unusable settings use the fallback. The portable executables carry [Ubuntu Regular, JetBrains Mono NL and symbol fallback fonts](docs/fonts.md). Open **Help → About Calculator → Font licenses** for their licenses offline. Both builds skip system font discovery. The bit display, indexes and statistics rows always use JetBrains Mono NL.
 
 At the fallback size, digits and results start at 18 and 42 with Default, or 17 and 40 with Monospace. Long results step down in size. Arrows mark content beyond the visible area. Drag the number, scroll over it or use Left, Right, Home and End to inspect the entire result. Ctrl+C copies the full displayed value.
 
