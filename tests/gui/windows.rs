@@ -7,7 +7,8 @@ use windows_sys::core::w;
 use windows_sys::Win32::Foundation::{HWND, RECT};
 use windows_sys::Win32::Graphics::Gdi::{
     BitBlt, CreateCompatibleBitmap, CreateCompatibleDC, DeleteDC, DeleteObject, GetDC, GetDIBits,
-    ReleaseDC, SelectObject, BITMAPINFO, BITMAPINFOHEADER, BI_RGB, DIB_RGB_COLORS, SRCCOPY,
+    RedrawWindow, ReleaseDC, SelectObject, BITMAPINFO, BITMAPINFOHEADER, BI_RGB, DIB_RGB_COLORS,
+    RDW_INVALIDATE, RDW_UPDATENOW, SRCCOPY,
 };
 use windows_sys::Win32::UI::Input::KeyboardAndMouse::{
     SendInput, INPUT, INPUT_0, INPUT_KEYBOARD, KEYBDINPUT, KEYEVENTF_KEYUP, VK_0, VK_1, VK_2, VK_3,
@@ -20,6 +21,62 @@ use windows_sys::Win32::UI::WindowsAndMessaging::{
 };
 
 pub struct Window(HWND);
+
+#[test]
+#[ignore = "requires an isolated Windows desktop"]
+fn capture_recovers_from_a_nonactivating_overlay() {
+    use windows_sys::Win32::Graphics::Gdi::UpdateWindow;
+    use windows_sys::Win32::UI::WindowsAndMessaging::{
+        CreateWindowExW, DestroyWindow, GetWindowRect, SWP_NOACTIVATE, SWP_SHOWWINDOW,
+        WS_EX_NOACTIVATE, WS_EX_TOPMOST, WS_POPUP,
+    };
+
+    struct Overlay(HWND);
+    impl Drop for Overlay {
+        fn drop(&mut self) {
+            // SAFETY: This test thread created the control and owns it until drop.
+            unsafe { DestroyWindow(self.0) };
+        }
+    }
+
+    let profile = super::Profile::new("covered");
+    let (mut app, window) = super::launch(&profile);
+    app.until("the initial keypad", 5, || {
+        window.capture().filter(super::keypad)
+    });
+    let mut rect = RECT::default();
+    // SAFETY: The built-in static control needs no parent or application data.
+    // Show it above the already focused calculator without activating it.
+    let overlay = unsafe {
+        assert_ne!(GetWindowRect(window.0, &mut rect), 0);
+        let handle = CreateWindowExW(
+            WS_EX_NOACTIVATE | WS_EX_TOPMOST,
+            w!("STATIC"),
+            null(),
+            WS_POPUP,
+            rect.left,
+            rect.top,
+            rect.right - rect.left,
+            rect.bottom - rect.top,
+            null_mut(),
+            null_mut(),
+            null_mut(),
+            null(),
+        );
+        assert!(!handle.is_null());
+        let overlay = Overlay(handle);
+        let flags = SWP_NOMOVE | SWP_NOSIZE | SWP_SHOWWINDOW | SWP_NOACTIVATE;
+        assert_ne!(SetWindowPos(handle, HWND_TOPMOST, 0, 0, 0, 0, flags), 0);
+        UpdateWindow(handle);
+        assert_eq!(GetForegroundWindow(), window.0);
+        overlay
+    };
+    app.until("the uncovered keypad", 5, || {
+        window.capture().filter(super::keypad)
+    });
+    drop(overlay);
+    app.close(&window);
+}
 
 #[test]
 fn explorer_can_extract_both_icon_sizes_from_the_executable() {
@@ -51,15 +108,19 @@ impl Window {
     }
 
     pub fn capture(&self) -> Option<RgbImage> {
-        // BitBlt reads visible pixels. A runner console can cover the first
-        // frame before the test sends any input. Wait for our own window.
-        if !self.focus() {
-            return None;
-        }
         let mut rect = RECT::default();
         // SAFETY: Copy the client area into a compatible bitmap. Deselect the
         // bitmap before reading it, and release all the GDI handles we own.
         unsafe {
+            // A topmost window can cover the calculator without taking focus.
+            // Raise it at capture time and refresh the visible client pixels.
+            let flags = SWP_NOMOVE | SWP_NOSIZE;
+            if SetWindowPos(self.0, HWND_TOPMOST, 0, 0, 0, 0, flags) == 0
+                || !self.focus()
+                || RedrawWindow(self.0, null(), null_mut(), RDW_INVALIDATE | RDW_UPDATENOW) == 0
+            {
+                return None;
+            }
             if GetClientRect(self.0, &mut rect) == 0 || rect.right <= 0 || rect.bottom <= 0 {
                 return None;
             }
@@ -191,8 +252,19 @@ impl Window {
 }
 
 pub fn failure_image(pid: u32) -> Option<RgbImage> {
-    // Never upload the runner desktop when the calculator cannot be found.
-    find(pid)?.capture()
+    // Even a focused window can return pixels from the runner console.
+    let image = find(pid)?.capture()?;
+    if !super::keypad(&image) {
+        eprintln!(
+            "Skipping unrecognized Windows screenshot ({}x{}, painted={}, equals key={})",
+            image.width(),
+            image.height(),
+            super::frame::painted(&image),
+            super::frame::equals_key(&image)
+        );
+        return None;
+    }
+    Some(image)
 }
 
 #[test]
@@ -214,11 +286,7 @@ pub fn find(pid: u32) -> Option<Window> {
             }
             GetWindowThreadProcessId(window, &mut owner);
             if owner == pid && IsWindowVisible(window) != 0 && IsIconic(window) == 0 {
-                // Keep only the test child above other windows for its lifetime.
-                if SetWindowPos(window, HWND_TOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE) != 0 {
-                    return Some(Window(window));
-                }
-                return None;
+                return Some(Window(window));
             }
         }
     }
