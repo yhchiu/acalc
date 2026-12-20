@@ -14,9 +14,9 @@ use windows_sys::Win32::UI::Input::KeyboardAndMouse::{
     VK_ADD, VK_C, VK_CONTROL, VK_F12, VK_F8, VK_F9, VK_HOME, VK_MENU, VK_OEM_PLUS,
 };
 use windows_sys::Win32::UI::WindowsAndMessaging::{
-    FindWindowExW, GetClientRect, GetDesktopWindow, GetForegroundWindow, GetSystemMetrics,
-    GetWindowThreadProcessId, IsIconic, IsWindowVisible, PostMessageW, SetForegroundWindow,
-    SM_CXSCREEN, SM_CYSCREEN, WM_CLOSE,
+    FindWindowExW, GetClientRect, GetForegroundWindow, GetSystemMetrics, GetWindowThreadProcessId,
+    IsIconic, IsWindowVisible, PostMessageW, SetForegroundWindow, SetWindowPos, HWND_TOPMOST,
+    SM_CXSCREEN, SM_CYSCREEN, SWP_NOMOVE, SWP_NOSIZE, WM_CLOSE,
 };
 
 pub struct Window(HWND);
@@ -51,6 +51,11 @@ impl Window {
     }
 
     pub fn capture(&self) -> Option<RgbImage> {
+        // BitBlt reads visible pixels. A runner console can cover the first
+        // frame before the test sends any input. Wait for our own window.
+        if !self.focus() {
+            return None;
+        }
         let mut rect = RECT::default();
         // SAFETY: Copy the client area into a compatible bitmap. Deselect the
         // bitmap before reading it, and release all the GDI handles we own.
@@ -98,7 +103,8 @@ impl Window {
             DeleteObject(bitmap);
             DeleteDC(copy);
             ReleaseDC(self.0, source);
-            (rows == h).then(|| super::frame::from_bgrx(w as u32, h as u32, &bytes))
+            (rows == h && GetForegroundWindow() == self.0)
+                .then(|| super::frame::from_bgrx(w as u32, h as u32, &bytes))
         }
     }
 
@@ -118,9 +124,9 @@ impl Window {
                 },
             })
             .collect();
+        assert!(self.focus(), "Calculator lost focus");
         // SAFETY: Send only to the focused test window, with a live array of INPUTs.
         unsafe {
-            assert_eq!(GetForegroundWindow(), self.0, "Calculator lost focus");
             assert_eq!(
                 SendInput(
                     events.len() as u32,
@@ -133,10 +139,13 @@ impl Window {
         std::thread::sleep(Duration::from_millis(80));
     }
 
-    fn focus(&self) {
+    fn focus(&self) -> bool {
         // SAFETY: This uses the top-level window found for our child.
         unsafe {
-            SetForegroundWindow(self.0);
+            if GetForegroundWindow() != self.0 {
+                SetForegroundWindow(self.0);
+            }
+            GetForegroundWindow() == self.0
         }
     }
 
@@ -157,12 +166,10 @@ impl Window {
     }
 
     pub fn reset_zoom(&self) {
-        self.focus();
         self.press(&[VK_CONTROL, VK_0]);
     }
 
     pub fn calculate(&self) {
-        self.focus();
         arboard::Clipboard::new().unwrap().clear().unwrap();
         // On the runner's US layout VK_OEM_PLUS without Shift produces '='.
         for key in [VK_1, VK_2, VK_ADD, VK_3, VK_0, VK_OEM_PLUS] {
@@ -184,15 +191,14 @@ impl Window {
 }
 
 pub fn failure_image(pid: u32) -> Option<RgbImage> {
-    if let Some(image) = find(pid).and_then(|window| window.capture()) {
-        return Some(image);
-    }
-    // Capture a whole desktop only on the disposable CI runner.
-    if std::env::var_os("GITHUB_ACTIONS").is_some() {
-        // SAFETY: GetDesktopWindow returns a borrowed handle.
-        return Window(unsafe { GetDesktopWindow() }).capture();
-    }
-    None
+    // Never upload the runner desktop when the calculator cannot be found.
+    find(pid)?.capture()
+}
+
+#[test]
+fn missing_calculator_has_no_desktop_screenshot() {
+    // This test process does not own the calculator's top-level window.
+    assert!(failure_image(std::process::id()).is_none());
 }
 
 pub fn find(pid: u32) -> Option<Window> {
@@ -208,7 +214,11 @@ pub fn find(pid: u32) -> Option<Window> {
             }
             GetWindowThreadProcessId(window, &mut owner);
             if owner == pid && IsWindowVisible(window) != 0 && IsIconic(window) == 0 {
-                return Some(Window(window));
+                // Keep only the test child above other windows for its lifetime.
+                if SetWindowPos(window, HWND_TOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE) != 0 {
+                    return Some(Window(window));
+                }
+                return None;
             }
         }
     }
