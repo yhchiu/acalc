@@ -1095,17 +1095,18 @@ impl CalculatorApp {
                 ui.label(concat!("acalc ", env!("CARGO_PKG_VERSION")));
                 ui.label("A native calculator modeled on Windows 7 / Server 2012 Calculator.");
                 ui.label("Standard arithmetic is left to right. Scientific mode uses precedence.");
-                ui.collapsing("Font licenses", |ui| {
-                    ScrollArea::vertical()
-                        .max_height(ui.ctx().screen_rect().height() * 0.4)
-                        .show(ui, |ui| {
-                            ui.add(
-                                egui::Label::new(crate::fonts::LICENSES)
-                                    .wrap()
-                                    .selectable(true),
-                            );
-                        });
-                });
+                for (title, text) in [
+                    ("acalc (GPL-3.0-only)", include_str!("../LICENSE")),
+                    ("Font licenses", crate::fonts::LICENSES),
+                ] {
+                    ui.collapsing(title, |ui| {
+                        ScrollArea::vertical()
+                            .max_height(ui.ctx().screen_rect().height() * 0.4)
+                            .show(ui, |ui| {
+                                ui.add(egui::Label::new(text).wrap().selectable(true));
+                            });
+                    });
+                }
                 close = ui.button("OK").clicked();
             });
         self.about = open && !close;

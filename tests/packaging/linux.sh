@@ -33,6 +33,7 @@ mkdir "$work/rpm"
 # Relocate the three files for this test so rpm needs no privileged chroot.
 rpm_args=(--dbpath "$work/rpm/db" --noplugins)
 package=dist/acalc-linux-x86_64.rpm
+[[ $(rpm -qp --qf "%{LICENSE}" "$package") == GPL-3.0-only ]]
 rpm "${rpm_args[@]}" -qpl "$package" > "$work/files"
 diff -u "$work/files" - <<'FILES'
 /usr/bin/acalc

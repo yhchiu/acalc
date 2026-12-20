@@ -2,7 +2,7 @@ Name: acalc
 Version: %{acalc_version}
 Release: 1
 Summary: Native desktop calculator
-License: MIT
+License: GPL-3.0-only
 BuildArch: x86_64
 Requires: glibc >= 2.27, libX11, libxcb, libxkbcommon, libxkbcommon-x11, libwayland-client, libwayland-cursor
 
