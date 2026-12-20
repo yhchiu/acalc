@@ -4,6 +4,7 @@ use image::RgbImage;
 use serde_json::Value;
 use x11rb::connection::Connection;
 use x11rb::protocol::xproto::{ClientMessageEvent, ConnectionExt, EventMask, ImageFormat};
+use xkeysym::key;
 
 pub enum Window {
     X11(u32),
@@ -103,6 +104,27 @@ fn x11_image(window: Option<u32>) -> Option<RgbImage> {
     Some(super::frame::from_bgrx(w.into(), h.into(), &pixels.data))
 }
 
+// Newer XKB maps repeat F-key symbols at several levels. Looking up the
+// name in xdotool can synthesize Alt+Fn. Send the unmodified keycode instead.
+fn x11_function_keys() -> [String; 3] {
+    let (conn, _) = x11rb::connect(None).unwrap();
+    let first = conn.setup().min_keycode;
+    let count = conn.setup().max_keycode - first + 1;
+    let map = conn
+        .get_keyboard_mapping(first, count)
+        .unwrap()
+        .reply()
+        .unwrap();
+    [key::F12, key::F9, key::F8].map(|symbol| {
+        let offset = map
+            .keysyms
+            .chunks_exact(map.keysyms_per_keycode.into())
+            .position(|levels| levels[0] == symbol)
+            .unwrap_or_else(|| panic!("No unmodified X11 key for keysym {symbol:#x}"));
+        (usize::from(first) + offset).to_string()
+    })
+}
+
 pub fn failure_image(pid: u32) -> Option<RgbImage> {
     // The wrapper creates a private display, even if the app failed to map.
     if let Some(image) = find(pid).and_then(|window| window.capture()) {
@@ -153,10 +175,15 @@ impl Window {
 
     pub fn binary_minus_one(&self) {
         match self {
-            Self::X11(_) => run(
-                "xdotool",
-                &["key", "--delay", "80", "F12", "1", "F9", "F8", "Home"],
-            ),
+            Self::X11(_) => {
+                let [qword, negate, binary] = x11_function_keys();
+                run(
+                    "xdotool",
+                    &[
+                        "key", "--delay", "80", &qword, "1", &negate, &binary, "Home",
+                    ],
+                )
+            }
             Self::Wayland(_) => run(
                 "wtype",
                 &[
