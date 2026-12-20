@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=acalc
+GenericName=Calculator
+GenericName[zh_TW]=計算機
+Exec=acalc
+Icon=acalc
+Terminal=false
+Categories=Utility;Calculator;
