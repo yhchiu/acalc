@@ -16,11 +16,14 @@ Choose a 64-bit download from GitHub Releases. The version is shown in **Help â†
 |---|---|---|
 | Windows | Run the unsigned `-setup.exe` for the current user. Windows may show a SmartScreen warning. | Run the other `.exe` directly. |
 | Debian / Ubuntu | `sudo apt install ./acalc-1.0.0-linux-amd64.deb` | Extract the Linux `.tar.gz` and run `./acalc`. |
+| macOS | Open the DMG and drag acalc to Applications. | Extract the .app.zip and open acalc.app. |
 | Fedora / RHEL | `sudo dnf install ./acalc-1.0.0-linux-x86_64.rpm` | Use the same Linux tarball. |
 
 Substitute the downloaded version in these examples. Close acalc before upgrading. Windows Setup installs under `%LOCALAPPDATA%\Programs\acalc`, adds a Start menu entry and offers a desktop shortcut. Run Setup again to upgrade. Uninstall through Windows Settings or Control Panel. Linux packages install `/usr/bin/acalc`, a desktop entry and an icon. Use `sudo apt remove acalc` or `sudo dnf remove acalc` to uninstall. User appearance settings survive removal.
 
-Compare the downloaded file with its entry in `SHA256SUMS.txt` using `Get-FileHash` in PowerShell or `sha256sum` on Linux.
+The macOS builds in GitHub Actions are ad-hoc signed and have no Apple notarization. Gatekeeper may block a downloaded app. To upgrade, close acalc and replace the app bundle. To uninstall, move the bundle to the Trash. Appearance settings remain in Application Support.
+
+Compare the downloaded file with its entry in `SHA256SUMS.txt` using `Get-FileHash` in PowerShell, `sha256sum` on Linux or `shasum -a 256` on macOS.
 
 ## Build
 
@@ -89,6 +92,20 @@ and reads the import table. The script rejects the executable if it imports a DL
 
 The executable is self-contained: it needs only DLLs that come with Windows. Linux CI runs this same script.
 
+### macOS Universal 2
+
+On macOS with Xcode command line tools, Rust via rustup and Python 3.11 or later, run the following commands from the project root.
+
+```sh
+rustup target add aarch64-apple-darwin x86_64-apple-darwin
+./scripts/package-macos.sh
+./tests/packaging/macos.sh
+```
+
+The script targets macOS 11.0, merges both executables and creates a single app bundle with a Cargo-derived version and the embedded calculator icon. It writes the drag-and-drop DMG and portable app ZIP to `dist/macos/`. The test needs a graphical login session. It mounts the DMG read-only, compares the copied app with the extracted ZIP, checks both architectures and signatures, and starts and closes each copy on the host architecture using temporary preferences.
+
+By default the script signs locally without credentials. For a Developer ID build, set `MACOS_SIGN_IDENTITY` to a Developer ID Application identity in the keychain. Set `MACOS_NOTARY_PROFILE` only to request submission to Apple with an existing notarytool keychain profile. This submits the app archive and disk image, staples tickets to the app and DMG, checks Gatekeeper and packages the stapled app in the final ZIP. Keep signing credentials out of pull request builds.
+
 ### Build installers and publish a release
 
 On Linux x86_64, run both portable build scripts above from the same checkout first. Install Python 3.11+ and the packaging tools, then use the following commands from the repository root.
@@ -121,7 +138,7 @@ A pushed `v` tag must exactly match the Cargo version (for example, `v1.0.0`). O
 |---|---|
 | Windows | Windows 7 SP1 or Server 2008 R2, 64-bit, with the executable from `build-windows.sh`. A stable-Rust build needs Windows 10 or Server 2016. |
 | Linux | x86_64 with glibc 2.27 (`build-linux-glibc227.sh`), X11 or Wayland |
-| CPU | x86-64 (any 64-bit Intel or AMD processor) |
+| macOS | Universal 2 downloads target macOS 11.0 on Apple Silicon or Intel x86_64. |
 | Graphics | Windows and Linux draw on the CPU by default. The optional OpenGL renderer and the default macOS build need OpenGL 2.0 or newer. |
 | Memory and disk | About 15 MB of RAM with software rendering. OpenGL adds graphics driver overhead. The Windows executable is about 4.4 MB. |
 
