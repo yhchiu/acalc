@@ -26,7 +26,7 @@ Download `SHA256SUMS.txt` from the same release. Run the command for your platfo
 
 ## Upgrades and removal
 
-Check the installed version under **Help → About Calculator**. Close acalc before upgrading or removing it. [Appearance settings](appearance.md) remain in your user profile.
+Check the installed version under **Help → About Calculator**. Close acalc before upgrading or removing it. [Appearance and language settings](appearance.md) remain in your user profile.
 
 - **Windows** — Setup installs to `%LOCALAPPDATA%\Programs\acalc` for the current user, creates a Start menu entry and offers a desktop shortcut. Run the new installer to upgrade. Uninstall from Settings or Control Panel.
 - **Linux** — DEB and RPM packages install `/usr/bin/acalc`, a desktop entry and an icon. Install the new package to upgrade. Remove it with `sudo apt remove acalc` or `sudo dnf remove acalc`.

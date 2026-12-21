@@ -2,6 +2,24 @@
 
 [acalc](../README.md) · [繁體中文](appearance.zh-TW.md)
 
+## Language
+
+Open **View → Language**. On a narrow window open the first, combined **Menu**. The item always contains **Language**. Each choice uses its own name. Select **Follow system** at the top to read system preferences again. The dot marks the active choice, including automatic mode.
+
+| Choice | Stored value | System matches |
+|---|---|---|
+| English | `en` | English, including `en-GB` |
+| 繁體中文 | `zh-TW` | `zh-Hant`, Taiwan, Hong Kong or Macao |
+| 简体中文 | `zh-CN` | `zh-Hans`, mainland China or Singapore |
+| 日本語 | `ja` | Japanese, including `ja-JP` |
+| 한국어 | `ko` | Korean, including `ko-KR` |
+
+At startup in automatic mode, Windows and macOS use the first supported language in the user's preference list. Linux uses the first nonempty value of `LC_ALL`, `LC_MESSAGES` and `LANG`. A value such as `C` or `POSIX` overrides later variables. A Chinese script tag wins over a conflicting region. Bare `zh` is skipped. English is the fallback.
+
+Switching languages preserves the pending expression, history, memory, bits, statistics and form entries. Decimal points, digit grouping, date field order and clipboard formats stay the same. For example, pasting `1,5` gives `15`. Use ASCII digits and a period. Copied calculator errors keep their English text.
+
+## Appearance
+
 Open **View → Appearance…**. The preview updates as you edit. **Apply** saves changes. **Cancel** or `Esc` discards them. **Reset** immediately saves the defaults.
 
 ![Appearance preview with font choices and separate Keypad, Result and Interface sliders](images/appearance.png)
@@ -25,7 +43,15 @@ macOS and desktops without a usable size default to 14 logical units. Linux allo
 
 ## Settings file
 
-Only `font`, `keys`, `result` and `zoom` are saved.
+Selecting a language saves it immediately. If saving fails, the selection still works for this session. **Reset** and `Ctrl+0` preserve the language. A missing or unknown `language` means `auto`. Starting the app leaves older four-line files unchanged. An example with all defaults follows.
+
+```ini
+font=default
+keys=100
+result=100
+zoom=100
+language=auto
+```
 
 | System | Location |
 |---|---|

@@ -26,7 +26,7 @@ Windows 和 Linux 預設使用 CPU 繪圖。macOS 版和選用的 [OpenGL 繪圖
 
 ## 更新與移除
 
-從 **Help → About Calculator** 查看已安裝的版本。更新或移除前請先關閉 acalc。使用者的[外觀設定](appearance.zh-TW.md)會保留。
+從 **說明 → 關於小算盤** 查看已安裝的版本。更新或移除前請先關閉 acalc。使用者的[外觀與語言設定](appearance.zh-TW.md)會保留。
 
 - **Windows** 安裝程式會將 acalc 裝到目前使用者的 `%LOCALAPPDATA%\Programs\acalc`，加入「開始」功能表，並可選擇建立桌面捷徑。執行新版安裝程式即可更新。從「設定」或「控制台」解除安裝。
 - **Linux** DEB 和 RPM 會安裝 `/usr/bin/acalc`、應用程式選單項目與圖示。安裝新版套件即可更新。移除時執行 `sudo apt remove acalc` 或 `sudo dnf remove acalc`。

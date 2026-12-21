@@ -13,6 +13,12 @@ A native desktop calculator for Windows, Linux and macOS with the familiar modes
 
 ![Standard mode showing 0.1 + 0.2 = 0.3 with the View menu open](docs/images/view-menu.png)
 
+## Language
+
+acalc follows the system language and falls back to English. Choose **View → Language** to switch between English, 繁體中文, 简体中文, 日本語 and 한국어. To get back, open the first menu, look for **Language**, then choose **English** or the first option, **Follow system**. In compact windows use **Menu**.
+
+The change takes effect immediately, keeps your calculation and saves your choice. All five languages and their UI fonts work offline. See [language preferences and input formats](docs/appearance.md).
+
 ## Install
 
 **[Download the latest release from GitHub](https://github.com/yhchiu/acalc/releases/latest)** and choose a file under **Assets**. Replace `1.0.0` below with the downloaded version.

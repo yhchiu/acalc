@@ -4,6 +4,8 @@
 
 Use Command for Ctrl and Option for Alt on macOS. When a side panel input has focus, click outside the field before typing a calculation.
 
+While a menu is open, `Esc` dismisses it. `Enter` or Space activates the focused item. These keys do not also send commands to the calculator.
+
 ## Calculator
 
 | Keys | Action |
