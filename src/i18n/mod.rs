@@ -124,6 +124,10 @@ mod tests {
     fn all_messages_and_numeric_arguments_are_present() {
         for &(code, text) in CATALOGS {
             let messages = text.messages();
+            let mut keys = std::collections::HashSet::new();
+            for (key, _) in &messages {
+                assert!(keys.insert(key), "{code} duplicate {key}");
+            }
             for (key, value) in &messages {
                 assert!(
                     !value.trim().is_empty() && !value.contains(['{', '}']),
@@ -171,7 +175,30 @@ mod tests {
 
     #[test]
     fn english_names_and_inflection() {
+        use acalc::engine::session::SheetKind;
         let text = Locale::En.text();
+        for e in [
+            CalcError::InvalidInput,
+            CalcError::Overflow,
+            CalcError::DivideByZero,
+        ] {
+            assert_eq!((text.error)(e), e.message());
+        }
+        for kind in [
+            SheetKind::Mortgage,
+            SheetKind::Lease,
+            SheetKind::Mpg,
+            SheetKind::LitersPer100,
+        ] {
+            assert_eq!(
+                kind.fields()
+                    .iter()
+                    .copied()
+                    .map(text.field)
+                    .collect::<Vec<_>>(),
+                kind.labels()
+            );
+        }
         for &category in Category::all() {
             assert_eq!((text.category)(category), category.label());
             for unit in units(category) {

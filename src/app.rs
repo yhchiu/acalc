@@ -1710,6 +1710,75 @@ mod data_tests {
     }
 
     #[test]
+    fn form_widgets_render_semantic_labels_and_typed_results() {
+        let ctx = egui::Context::default();
+        let typo = Typography::initial(Appearance::default());
+        let mut app = CalculatorApp::new(&ctx, Session::new(), Instant::now(), typo);
+        let mut text = *app.text;
+        text.panel.unit_from = "Source unit";
+        text.panel.unit_to = "Destination unit";
+        text.panel.date_from = "Start date";
+        text.panel.date_to = "End date";
+        text.error = |_| "Rejected";
+        app.text = Box::leak(Box::new(text));
+        for (panel, expected) in [
+            (
+                Panel::Units,
+                &[
+                    "Source unit",
+                    "Destination unit",
+                    "Meters",
+                    "Inches",
+                    "Result: Rejected",
+                ][..],
+            ),
+            (
+                Panel::Date,
+                &[
+                    "Start date",
+                    "End date",
+                    "1 year, 0 months, 0 days (366 total days)",
+                    "Result: 2020-01-01",
+                ],
+            ),
+            (
+                Panel::Mpg,
+                &[
+                    "Distance (miles)",
+                    "Fuel (gallons)",
+                    "Economy (mpg)",
+                    "Result: Rejected",
+                ],
+            ),
+        ] {
+            app.session.apply(Command::SetPanel(panel));
+            if panel == Panel::Units {
+                app.session.unit_form_mut().unwrap().input = "abc".into();
+            }
+            let out = ctx.run(
+                egui::RawInput {
+                    screen_rect: Some(Rect::from_min_size(egui::Pos2::ZERO, vec2(500., 900.))),
+                    ..Default::default()
+                },
+                |ctx| {
+                    egui::CentralPanel::default().show(ctx, |ui| app.side_panel(ui, panel));
+                },
+            );
+            let labels = out
+                .shapes
+                .iter()
+                .filter_map(|s| match &s.shape {
+                    egui::Shape::Text(t) => Some(t.galley.text()),
+                    _ => None,
+                })
+                .collect::<Vec<_>>();
+            for label in expected {
+                assert!(labels.contains(label), "{label} missing in {labels:?}");
+            }
+        }
+    }
+
+    #[test]
     fn idle_panels_do_not_recompute_or_rewrite_edits() {
         let ctx = egui::Context::default();
         let typo = Typography::initial(Appearance::default());
