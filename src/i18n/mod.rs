@@ -8,6 +8,7 @@ use acalc::engine::{
 };
 
 mod en;
+mod zh_tw;
 
 mod language;
 pub use language::{Language, Locale};
@@ -16,7 +17,8 @@ impl Locale {
     pub fn text(self) -> &'static Catalog {
         match self {
             Self::En => &en::TEXT,
-            Self::ZhTw | Self::ZhCn | Self::Ja | Self::Ko => &en::TEXT,
+            Self::ZhTw => &zh_tw::TEXT,
+            Self::ZhCn | Self::Ja | Self::Ko => &en::TEXT,
         }
     }
 }
@@ -51,14 +53,14 @@ macro_rules! catalog {
     }
 }
 catalog! {
-    menu: Menu { title, combined, view, edit, help, standard, scientific, programmer, statistics, appearance, history, grouping, basic, units, date, sheets, mortgage, lease, mpg, liters, copy, paste, clear, about },
+    menu: Menu { title, combined, language, automatic, view, edit, help, standard, scientific, programmer, statistics, appearance, history, grouping, basic, units, date, sheets, mortgage, lease, mpg, liters, copy, paste, clear, about },
     panel: PanelText { degrees, radians, grads, add, empty, unit_from, unit_to, value, date_from, date_to, shift, years, months, days, solve, calculate, drag },
     appearance: Settings { heading, default, mono, keys, result, interface, reset, apply, cancel, failed },
     about: About { description, precedence, fonts, ok },
 }
 
 #[cfg(test)]
-pub const CATALOGS: &[(&str, &Catalog)] = &[("en", &en::TEXT)];
+pub const CATALOGS: &[(&str, &Catalog)] = &[("en", &en::TEXT), ("zh-TW", &zh_tw::TEXT)];
 
 #[cfg(test)]
 impl Catalog {

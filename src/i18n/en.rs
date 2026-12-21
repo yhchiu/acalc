@@ -4,6 +4,8 @@ pub static TEXT: Catalog = Catalog {
     menu: Menu {
         title: "Calculator",
         combined: "Menu",
+        language: "Language",
+        automatic: "Follow system",
         view: "View",
         edit: "Edit",
         help: "Help",

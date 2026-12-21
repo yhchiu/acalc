@@ -2355,3 +2355,6 @@ fn temporary_zoom_stabilizes_and_restores_on_a_larger_monitor() {
         }
     }
 }
+
+#[cfg(test)]
+mod localization;
