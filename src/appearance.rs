@@ -58,7 +58,7 @@ impl Preferences {
             .unwrap_or_default()
     }
 
-    fn read(path: &Path) -> io::Result<Self> {
+    pub(crate) fn read(path: &Path) -> io::Result<Self> {
         let mut text = String::new();
         File::open(path)?.take(1024).read_to_string(&mut text)?;
         let mut prefs = Self::default();

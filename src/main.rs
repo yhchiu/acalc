@@ -33,6 +33,8 @@ fn main() -> eframe::Result<()> {
     let panel = acalc::engine::keymap::Panel::None;
     let preferences = appearance::Preferences::load();
     let appearance = preferences.appearance;
+    let language = preferences.language;
+    let locale = language.resolve(i18n::system::preferred);
     let configure = |scale: f32| {
         let typo = typography::Typography {
             prefs: appearance,
@@ -47,7 +49,8 @@ fn main() -> eframe::Result<()> {
         let size = typo.window_size(mode, panel);
         let minimum = typo.min_window_size(mode, panel);
         let viewport = egui::ViewportBuilder::default()
-            .with_title(i18n::Locale::En.text().menu.title)
+            .with_title(locale.text().menu.title)
+            .with_app_id("acalc")
             .with_inner_size(size * scale)
             .with_min_inner_size(minimum * scale)
             .with_resizable(true)
@@ -61,8 +64,7 @@ fn main() -> eframe::Result<()> {
             trace_context(started, "software");
             (
                 viewport,
-                app::CalculatorApp::new(ctx, session, started, typo)
-                    .with_language(preferences.language),
+                app::CalculatorApp::start(ctx, session, started, typo, language, locale),
             )
         });
     }
@@ -88,10 +90,14 @@ fn main() -> eframe::Result<()> {
         options,
         Box::new(move |cc| {
             trace_context(started, "opengl");
-            Ok(Box::new(
-                app::CalculatorApp::new(&cc.egui_ctx, session, started, typo)
-                    .with_language(preferences.language),
-            ))
+            Ok(Box::new(app::CalculatorApp::start(
+                &cc.egui_ctx,
+                session,
+                started,
+                typo,
+                language,
+                locale,
+            )))
         }),
     );
     // Even an explicit OpenGL request can fail on an older driver.

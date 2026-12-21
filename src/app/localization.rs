@@ -4,9 +4,15 @@ use crate::i18n::Locale;
 use acalc::engine::{dates::DateSpan, CalcError};
 
 fn localized(ctx: &egui::Context, typo: Typography, locale: Locale) -> CalculatorApp {
-    let mut app = CalculatorApp::new(ctx, Session::new(), Instant::now(), typo);
-    app.text = locale.text();
-    ctx.set_fonts(crate::fonts::for_locale(locale));
+    let mut app = CalculatorApp::start(
+        ctx,
+        Session::new(),
+        Instant::now(),
+        typo,
+        Language::Manual(locale),
+        locale,
+    );
+    app.path = None;
     app
 }
 
@@ -171,19 +177,7 @@ fn click_target(ctx: &egui::Context, app: &mut CalculatorApp, min: bool, label: 
     let out = frame(ctx, app, min, vec![]);
     let pos = target_position(&out, app.text.panel.solve, label);
     frame(ctx, app, min, vec![egui::Event::PointerMoved(pos)]);
-    let button = |pressed| egui::Event::PointerButton {
-        pos,
-        button: egui::PointerButton::Primary,
-        pressed,
-        modifiers: egui::Modifiers::NONE,
-    };
-    frame(
-        ctx,
-        app,
-        min,
-        vec![egui::Event::PointerMoved(pos), button(true)],
-    );
-    frame(ctx, app, min, vec![button(false)]);
+    click_at(ctx, app, min, pos);
 }
 
 #[test]
@@ -441,4 +435,266 @@ fn japanese_shortcuts_and_long_unit_are_selectable() {
         label_rect(&out, "平方センチメートル").center(),
     );
     assert_eq!(app.session.unit_form().unwrap().from_index, 0);
+}
+
+fn switch(ctx: &egui::Context, app: &mut CalculatorApp, choice: Language) -> egui::FullOutput {
+    let source = app.locale;
+    let m = app.text.menu;
+    let out = frame(ctx, app, true, vec![]);
+    let view = if app.compact_menu { m.combined } else { m.view };
+    click_at(ctx, app, true, label_rect(&out, view).center());
+    let out = frame(ctx, app, true, vec![]);
+    click_at(ctx, app, true, label_rect(&out, m.language).center());
+    let out = frame(ctx, app, true, vec![]);
+    for locale in Locale::ALL {
+        let (t, _) = labels(&out)
+            .find(|(t, _)| t.galley.text() == locale.name())
+            .unwrap_or_else(|| {
+                panic!(
+                    "{source:?} missing {}, choosing {} labels {:?}",
+                    locale.name(),
+                    app.choosing_language,
+                    labels(&out)
+                        .map(|(t, _)| t.galley.text())
+                        .collect::<Vec<_>>()
+                )
+            });
+        assert_eq!(
+            t.galley.job.sections[0].format.font_id.family,
+            crate::fonts::name_family(locale)
+        );
+        label_rect(&out, locale.name());
+    }
+    let name = |language| match language {
+        Language::Manual(l) => l.name(),
+        Language::Auto => m.automatic,
+    };
+    // A checked radio paints the outer circle and one concentric dot.
+    for option in std::iter::once(Language::Auto).chain(Locale::ALL.map(Language::Manual)) {
+        let rect = label_rect(&out, name(option));
+        let circles = out
+            .shapes
+            .iter()
+            .filter(|s| {
+                matches!(&s.shape, egui::Shape::Circle(c) if c.center.x < rect.left()
+                && (c.center.y - rect.center().y).abs() < 1.)
+            })
+            .count();
+        assert_eq!(circles, 1 + usize::from(option == app.language));
+    }
+    let label = name(choice);
+    click_at(ctx, app, true, label_rect(&out, label).center());
+    assert_eq!(app.language, choice);
+    assert_eq!(app.locale, source);
+    assert!(std::ptr::eq(app.text, source.text()));
+    let out = frame(ctx, app, true, vec![]);
+    assert!(!app.choosing_language);
+    expect(&out, app.text.menu.view);
+    let commands = &out.viewport_output[&egui::ViewportId::ROOT].commands;
+    let titles = commands
+        .iter()
+        .filter_map(|c| match c {
+            ViewportCommand::Title(t) => Some(t.as_str()),
+            ViewportCommand::InnerSize(_) | ViewportCommand::OuterPosition(_) => {
+                panic!("language changed window geometry")
+            }
+            _ => None,
+        })
+        .collect::<Vec<_>>();
+    assert_eq!(
+        titles,
+        if source != app.locale {
+            vec![app.text.menu.title]
+        } else {
+            vec![]
+        }
+    );
+    ctx.fonts(|fonts| {
+        let order =
+            fonts.lock().fonts.definitions().families[&egui::FontFamily::Proportional].clone();
+        assert_eq!(
+            order[2],
+            if app.locale == Locale::En {
+                "Noto"
+            } else {
+                app.locale.code()
+            }
+        );
+        for (t, _) in labels(&out) {
+            if !t.galley.job.text.contains('\n') {
+                assert!(
+                    fonts.has_glyphs(&t.galley.job.sections[0].format.font_id, t.galley.text()),
+                    "{}",
+                    t.galley.text()
+                );
+            }
+        }
+    });
+    out
+}
+
+#[test]
+fn every_directed_language_switch_preserves_the_session() {
+    use Command::*;
+    let dir = std::env::temp_dir().join(format!("acalc-switch-{}", std::process::id()));
+    let path = dir.join("appearance.ini");
+    let mut runs = 0;
+    for from in Locale::ALL {
+        for to in Locale::ALL {
+            if from == to {
+                continue;
+            }
+            let ctx = egui::Context::default();
+            let mut typo = Typography::initial(Appearance {
+                monospace: runs % 2 == 0,
+                ..Default::default()
+            });
+            typo.desktop.menu = 18.;
+            let mut app = localized(&ctx, typo, from);
+            app.path = Some(path.clone());
+            app.preferred = || panic!("manual selection queried OS");
+            let s = &mut app.session;
+            for c in [Digit(7), Equals, MemStore, Clear, SetPanel(Panel::Units)] {
+                s.apply(c);
+            }
+            s.unit_form_mut().unwrap().input = "1.2700".into();
+            s.unit_form_with_result();
+            s.apply(SetPanel(Panel::Date));
+            s.date_form_mut().unwrap().add_days = "-3".into();
+            s.date_form_with_result();
+            s.apply(SetPanel(Panel::Lease));
+            let sheet = s.sheet_mut().unwrap();
+            sheet.values[0] = "1200.".into();
+            sheet.unknown = 2;
+            s.sheet_with_result(false);
+            let scenario = runs % 5;
+            match scenario {
+                0 => {
+                    s.apply(Dot);
+                }
+                1 => {
+                    s.paste("12");
+                    s.apply(Add);
+                }
+                2 => {
+                    s.set_mode(Mode::Programmer);
+                    s.apply(Hex);
+                    s.apply(Word);
+                    s.toggle_bit(7);
+                }
+                3 => {
+                    s.set_mode(Mode::Statistics);
+                    s.paste("32");
+                    s.apply(AddDatum);
+                }
+                _ => {
+                    for cmd in [Digit(1), Div, Digit(0), Equals] {
+                        s.apply(cmd);
+                    }
+                }
+            }
+            let before = (
+                s.mode(),
+                s.expression(),
+                s.display(),
+                s.selected_bit(),
+                s.history().len(),
+            );
+            let forms = (
+                s.unit_form().cloned(),
+                s.date_form().cloned(),
+                s.sheet().cloned(),
+            );
+            let out = switch(&ctx, &mut app, Language::Manual(to));
+            assert_eq!(app.locale, to);
+            assert_eq!(
+                Preferences::read(&path).unwrap(),
+                Preferences {
+                    appearance: typo.prefs,
+                    language: Language::Manual(to)
+                }
+            );
+            let s = &mut app.session;
+            assert_eq!(
+                (
+                    s.mode(),
+                    s.expression(),
+                    s.display(),
+                    s.selected_bit(),
+                    s.history().len()
+                ),
+                before
+            );
+            assert_eq!(
+                (
+                    s.unit_form().cloned(),
+                    s.date_form().cloned(),
+                    s.sheet().cloned()
+                ),
+                forms
+            );
+            assert!(s.memory_active());
+            assert_eq!(s.history()[0].result_text, "7");
+            match scenario {
+                0 => assert_eq!(s.display(), "0."),
+                1 => {
+                    s.paste("30");
+                    s.apply(Equals);
+                    assert_eq!(s.apply(Copy), Effect::Copy("42".into()));
+                }
+                2 => {
+                    assert_eq!(s.int_base(), IntBase::Hex);
+                    assert_eq!(s.word_size(), WordSize::Word);
+                    assert_eq!(s.display(), "80");
+                }
+                3 => assert_eq!(s.statistics().unwrap().data().len(), 1),
+                _ => {
+                    let msg = (to.text().error)(CalcError::DivideByZero);
+                    assert!(labels(&out).any(|(t, _)| t.galley.text() == msg
+                        && t.galley.job.sections[0].format.color == theme::ERROR_TEXT));
+                    assert_eq!(s.apply(Copy), Effect::Copy("Cannot divide by zero".into()));
+                }
+            }
+            runs += 1;
+        }
+    }
+    assert_eq!(runs, 20);
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
+fn auto_is_requeried_and_failed_writes_stay_local() {
+    let ctx = egui::Context::default();
+    let mut app = localized(&ctx, Typography::initial(Appearance::default()), Locale::Ja);
+    app.preferred = || vec!["ja-JP".into()];
+    let path = std::env::temp_dir().join(format!("acalc-auto-{}.ini", std::process::id()));
+    app.path = Some(path.clone());
+    switch(&ctx, &mut app, Language::Manual(Locale::Ja));
+    switch(&ctx, &mut app, Language::Auto);
+    assert_eq!(app.locale, Locale::Ja);
+    assert_eq!(Preferences::read(&path).unwrap().language, Language::Auto);
+    app.path = Some(path.join("invalid"));
+    app.preferred = || vec!["zh-HK".into()];
+    switch(&ctx, &mut app, Language::Auto);
+    assert_eq!(app.locale, Locale::ZhTw);
+    assert!(app.save_failed);
+    expect(
+        &frame(&ctx, &mut app, true, vec![]),
+        app.text.appearance.failed,
+    );
+    std::fs::remove_file(path).unwrap();
+}
+
+#[test]
+fn no_config_directory_still_applies_the_selected_language() {
+    let ctx = egui::Context::default();
+    let mut app = localized(&ctx, Typography::initial(Appearance::default()), Locale::En);
+    assert!(app.path.is_none());
+    switch(&ctx, &mut app, Language::Manual(Locale::Ko));
+    assert_eq!(app.locale, Locale::Ko);
+    assert!(app.save_failed);
+    expect(
+        &frame(&ctx, &mut app, true, vec![]),
+        app.text.appearance.failed,
+    );
 }

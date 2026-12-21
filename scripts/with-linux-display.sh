@@ -30,7 +30,7 @@ cleanup() {
 cat > "$runtime/sway.conf" <<'EOF'
 xwayland disable
 default_border none
-for_window [title="^Calculator$"] floating enable
+for_window [app_id="^acalc$"] floating enable
 seat seat0 fallback true
 EOF
 WLR_BACKENDS=headless WLR_RENDERER=pixman WLR_LIBINPUT_NO_DEVICES=1 \

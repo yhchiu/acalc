@@ -112,8 +112,29 @@ fn executable() -> std::ffi::OsString {
 }
 
 fn launch(profile: &Profile) -> (App, desktop::Window) {
+    launch_as(
+        profile,
+        "C",
+        if cfg!(windows) {
+            None
+        } else {
+            Some("Calculator")
+        },
+    )
+}
+
+const TITLES: [(&str, &str); 5] = [
+    ("en", "Calculator"),
+    ("zh-TW", "小算盤"),
+    ("zh-CN", "计算器"),
+    ("ja", "電卓"),
+    ("ko", "계산기"),
+];
+
+fn launch_as(profile: &Profile, locale: &str, expected: Option<&str>) -> (App, desktop::Window) {
     let exe = executable();
     let mut cmd = Command::new(&exe);
+    cmd.env("LC_ALL", locale);
     #[cfg(target_os = "linux")]
     cmd.env(
         "XDG_CURRENT_DESKTOP",
@@ -136,7 +157,18 @@ fn launch(profile: &Profile) -> (App, desktop::Window) {
         .spawn()
         .unwrap_or_else(|err| panic!("Cannot launch {exe:?}: {err}")));
     let pid = app.0.id();
-    let window = app.until("a visible Calculator window", 10, || desktop::find(pid));
+    let window = app.until("a visible window owned by the child", 10, || {
+        desktop::find(pid)
+    });
+    let title = window.title().expect("missing native title");
+    if let Some(expected) = expected {
+        assert_eq!(title, expected);
+    } else {
+        assert!(
+            TITLES.iter().any(|(_, name)| title == *name),
+            "unexpected title {title}"
+        );
+    }
     (app, window)
 }
 

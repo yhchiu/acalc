@@ -31,11 +31,7 @@ fn run(program: &str, args: &[&str]) -> Vec<u8> {
 }
 
 fn sway_window(tree: &Value, pid: u32) -> Option<&Value> {
-    if tree["pid"] == pid
-        && tree["name"] == "Calculator"
-        && tree["shell"] == "xdg_shell"
-        && tree["visible"] == true
-    {
+    if tree["pid"] == pid && tree["shell"] == "xdg_shell" && tree["visible"] == true {
         return Some(tree);
     }
     ["nodes", "floating_nodes"]
@@ -58,6 +54,8 @@ fn only_accepts_the_childs_visible_native_wayland_window() {
     });
     assert!(sway_window(&tree, 123).is_some());
     assert!(sway_window(&tree, 456).is_none());
+    tree["nodes"][0]["floating_nodes"][0]["name"] = "電卓".into();
+    assert!(sway_window(&tree, 123).is_some());
     tree["nodes"][0]["floating_nodes"][0]["shell"] = "xwayland".into();
     assert!(sway_window(&tree, 123).is_none());
     tree["nodes"][0]["floating_nodes"][0]["shell"] = "xdg_shell".into();
@@ -76,8 +74,6 @@ pub fn find(pid: u32) -> Option<Window> {
                     "--onlyvisible",
                     "--pid",
                     &pid.to_string(),
-                    "--name",
-                    "^Calculator$",
                 ],
             );
             String::from_utf8(search.stdout)
@@ -140,6 +136,34 @@ pub fn failure_image(pid: u32) -> Option<RgbImage> {
 }
 
 impl Window {
+    pub fn title(&self) -> Option<String> {
+        match *self {
+            Self::X11(id) => {
+                let (conn, _) = x11rb::connect(None).ok()?;
+                let atom = conn
+                    .intern_atom(false, b"_NET_WM_NAME")
+                    .ok()?
+                    .reply()
+                    .ok()?
+                    .atom;
+                let prop = conn
+                    .get_property(
+                        false,
+                        id,
+                        atom,
+                        x11rb::protocol::xproto::AtomEnum::ANY,
+                        0,
+                        256,
+                    )
+                    .ok()?
+                    .reply()
+                    .ok()?;
+                String::from_utf8(prop.value).ok()
+            }
+            Self::Wayland(pid) => Some(sway_window(&sway_tree(), pid)?["name"].as_str()?.into()),
+        }
+    }
+
     pub fn capture(&self) -> Option<RgbImage> {
         match *self {
             Self::X11(id) => x11_image(Some(id)),

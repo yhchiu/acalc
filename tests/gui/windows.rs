@@ -15,9 +15,9 @@ use windows_sys::Win32::UI::Input::KeyboardAndMouse::{
     VK_ADD, VK_C, VK_CONTROL, VK_F12, VK_F8, VK_F9, VK_HOME, VK_MENU, VK_OEM_PLUS,
 };
 use windows_sys::Win32::UI::WindowsAndMessaging::{
-    FindWindowExW, GetClientRect, GetForegroundWindow, GetSystemMetrics, GetWindowThreadProcessId,
-    IsIconic, IsWindowVisible, PostMessageW, SetForegroundWindow, SetWindowPos, HWND_TOPMOST,
-    SM_CXSCREEN, SM_CYSCREEN, SWP_NOMOVE, SWP_NOSIZE, WM_CLOSE,
+    FindWindowExW, GetClientRect, GetForegroundWindow, GetSystemMetrics, GetWindowTextW,
+    GetWindowThreadProcessId, IsIconic, IsWindowVisible, PostMessageW, SetForegroundWindow,
+    SetWindowPos, HWND_TOPMOST, SM_CXSCREEN, SM_CYSCREEN, SWP_NOMOVE, SWP_NOSIZE, WM_CLOSE,
 };
 
 pub struct Window(HWND);
@@ -105,6 +105,13 @@ impl Window {
     pub fn close(&self) {
         // SAFETY: WM_CLOSE takes no pointer arguments.
         assert_ne!(unsafe { PostMessageW(self.0, WM_CLOSE, 0, 0) }, 0);
+    }
+
+    pub fn title(&self) -> Option<String> {
+        let mut text = [0u16; 256];
+        // SAFETY: a writable UTF-16 buffer with room for the terminator.
+        let len = unsafe { GetWindowTextW(self.0, text.as_mut_ptr(), text.len() as i32) };
+        (len > 0).then(|| String::from_utf16_lossy(&text[..len as usize]))
     }
 
     pub fn capture(&self) -> Option<RgbImage> {
@@ -277,10 +284,10 @@ pub fn find(pid: u32) -> Option<Window> {
     let mut window = null_mut();
     loop {
         let mut owner = 0;
-        // SAFETY: Enumerate top-level windows by title. The only output pointer
+        // SAFETY: Enumerate top-level windows by owner PID. The only output pointer
         // refers to the local process ID, and we never dereference a window handle.
         unsafe {
-            window = FindWindowExW(null_mut(), window, null(), w!("Calculator"));
+            window = FindWindowExW(null_mut(), window, null(), null());
             if window.is_null() {
                 return None;
             }

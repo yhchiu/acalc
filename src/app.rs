@@ -18,7 +18,7 @@ use acalc::engine::units::{self, Category};
 
 use crate::appearance::{Appearance, Preferences};
 use crate::appearance_ui::Action;
-use crate::i18n::Language;
+use crate::i18n::{Language, Locale};
 use crate::layout::{self, Grid};
 use crate::theme;
 use crate::typography::{Role, Typography};
@@ -39,6 +39,10 @@ pub struct CalculatorApp {
     typo: Typography,
     draft: Option<Appearance>,
     language: Language,
+    locale: Locale,
+    pending_locale: Option<Locale>,
+    choosing_language: bool,
+    preferred: fn() -> Vec<String>,
     path: Option<std::path::PathBuf>,
     save_failed: bool,
     editing_panel: bool,
@@ -87,9 +91,23 @@ fn visuals() -> egui::Visuals {
 }
 
 impl CalculatorApp {
+    #[cfg(test)]
     pub fn new(ctx: &egui::Context, session: Session, started: Instant, typo: Typography) -> Self {
+        let mut app = Self::start(ctx, session, started, typo, Language::Auto, Locale::En);
+        app.path = None;
+        app
+    }
+
+    pub fn start(
+        ctx: &egui::Context,
+        session: Session,
+        started: Instant,
+        typo: Typography,
+        language: Language,
+        locale: Locale,
+    ) -> Self {
         ctx.set_visuals(visuals());
-        ctx.set_fonts(crate::fonts::for_locale(crate::i18n::Locale::En));
+        ctx.set_fonts(crate::fonts::for_locale(locale));
         {
             use egui::TextStyle::*;
             ctx.style_mut(|style| {
@@ -115,14 +133,18 @@ impl CalculatorApp {
         });
         Self {
             session,
-            text: crate::i18n::Locale::En.text(),
+            text: locale.text(),
             typo,
             zoom_pending: false,
             key_scale: 1.,
             display: Default::default(),
             draft: None,
-            language: Language::Auto,
-            path: None,
+            language,
+            locale,
+            pending_locale: None,
+            choosing_language: false,
+            preferred: crate::i18n::system::preferred,
+            path: crate::appearance::config_path(),
             save_failed: false,
             started,
             first_frame: true,
@@ -133,10 +155,17 @@ impl CalculatorApp {
         }
     }
 
-    pub fn with_language(mut self, language: Language) -> Self {
+    fn choose_language(&mut self, ctx: &egui::Context, language: Language) {
+        let locale = language.resolve(self.preferred);
         self.language = language;
-        self.path = crate::appearance::config_path();
-        self
+        self.save();
+        if locale != self.locale {
+            // set_fonts takes effect at the beginning of the next pass.
+            // Finish this pass entirely with the original catalog and atlas.
+            ctx.set_fonts(crate::fonts::for_locale(locale));
+            self.pending_locale = Some(locale);
+        }
+        ctx.request_repaint();
     }
 
     fn save(&mut self) {
@@ -299,6 +328,13 @@ impl CalculatorApp {
     /// Builds one frame. Both the OpenGL and the software renderer call this.
     pub fn show(&mut self, ctx: &egui::Context) {
         self.trace_first_frame();
+        if let Some(locale) = self.pending_locale.take() {
+            self.locale = locale;
+            self.text = locale.text();
+            ctx.send_viewport_cmd(ViewportCommand::Title(self.text.menu.title.into()));
+            // Window geometry depends on type sizes alone. Preserve the
+            // cached geometry so switching languages never resizes a window.
+        }
         if let Some(draft) = &mut self.draft {
             match draft.show(ctx, self.typo.desktop, self.text.appearance) {
                 Action::Editing => return,
@@ -341,7 +377,7 @@ impl CalculatorApp {
         if self.about {
             self.about_window(ctx);
         }
-        if self.save_failed {
+        if self.save_failed && self.pending_locale.is_none() {
             egui::Window::new(self.text.appearance.heading)
                 .id(egui::Id::new("save-failure"))
                 .max_width(ctx.screen_rect().width() - 24.)
@@ -377,7 +413,13 @@ impl CalculatorApp {
                 self.compact_menu = compact;
             }
             let first = if compact { m.combined } else { m.view };
+            let mut view_open = false;
             egui::menu::menu_custom_button(ui, egui::Button::new(first), |ui| {
+                view_open = true;
+                if self.choosing_language {
+                    self.popup(ui, Self::language_menu);
+                    return;
+                }
                 self.popup(ui, |app, ui| {
                     app.view_menu(ui);
                     if compact {
@@ -388,6 +430,9 @@ impl CalculatorApp {
                     }
                 });
             });
+            if !view_open {
+                self.choosing_language = false;
+            }
             if !compact {
                 egui::menu::menu_custom_button(ui, egui::Button::new(m.edit), |ui| {
                     self.popup(ui, Self::edit_menu)
@@ -402,12 +447,15 @@ impl CalculatorApp {
     fn popup(&mut self, ui: &mut egui::Ui, contents: impl FnOnce(&mut Self, &mut egui::Ui)) {
         self.menu_style(ui);
         let screen = ui.ctx().screen_rect();
+        // A previous language list may have been shorter than the View menu.
+        ui.set_max_height((screen.height() - self.typo.menu_height() - 18.).max(50.));
         ui.set_width(
             (self.typo.desktop.menu * 15.)
                 .min(screen.width() - 24.)
                 .max(60.),
         );
         ScrollArea::vertical()
+            .id_salt(("menu-list", self.choosing_language))
             .max_height((screen.height() - self.typo.menu_height() - 18.).max(50.))
             .show(ui, |ui| contents(self, ui));
     }
@@ -416,6 +464,27 @@ impl CalculatorApp {
         if ui.button(self.text.menu.about).clicked() {
             self.about = true;
             ui.close_menu();
+        }
+    }
+
+    // Replace the popup contents in place. Even a minimum-width window can
+    // show the full list without a nested flyout covering its parent.
+    fn language_menu(&mut self, ui: &mut egui::Ui) {
+        let choices = std::iter::once(Language::Auto).chain(Locale::ALL.map(Language::Manual));
+        for choice in choices {
+            let label = match choice {
+                Language::Auto => RichText::new(self.text.menu.automatic),
+                Language::Manual(l) => RichText::new(l.name()).font(FontId::new(
+                    self.typo.desktop.menu,
+                    crate::fonts::name_family(l),
+                )),
+            };
+            if ui.radio(choice == self.language, label).clicked() {
+                self.choosing_language = false;
+                ui.close_menu();
+                self.choose_language(ui.ctx(), choice);
+                break;
+            }
         }
     }
 
@@ -433,6 +502,10 @@ impl CalculatorApp {
             }
         }
         ui.separator();
+        if ui.button(m.language).clicked() {
+            self.choosing_language = true;
+            ui.ctx().request_repaint();
+        }
         if ui.button(m.appearance).clicked() {
             self.draft = Some(self.typo.prefs);
             ui.close_menu();
