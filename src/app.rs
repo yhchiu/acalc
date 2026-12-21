@@ -147,7 +147,7 @@ impl CalculatorApp {
             menu_active: false,
             choosing_language: false,
             focus_language: false,
-            preferred: crate::i18n::system::preferred,
+            preferred: crate::system_locale::preferred,
             path: crate::appearance::config_path(),
             save_failed: false,
             started,

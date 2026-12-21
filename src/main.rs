@@ -12,6 +12,7 @@ mod i18n;
 mod layout;
 #[cfg(any(windows, target_os = "linux", feature = "software-render"))]
 mod software;
+mod system_locale;
 mod theme;
 mod typography;
 
@@ -34,7 +35,7 @@ fn main() -> eframe::Result<()> {
     let preferences = appearance::Preferences::load();
     let appearance = preferences.appearance;
     let language = preferences.language;
-    let locale = language.resolve(i18n::system::preferred);
+    let locale = language.resolve(system_locale::preferred);
     let configure = |scale: f32| {
         let typo = typography::Typography {
             prefs: appearance,
