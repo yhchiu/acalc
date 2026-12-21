@@ -28,6 +28,7 @@ const DIGIT_LABELS: [&str; 16] = [
 
 pub struct CalculatorApp {
     session: Session,
+    text: &'static crate::i18n::Catalog,
     started: Instant,
     first_frame: bool,
     laid_out: Option<(Mode, Panel, Appearance, Option<egui::Vec2>)>,
@@ -110,6 +111,7 @@ impl CalculatorApp {
         });
         Self {
             session,
+            text: crate::i18n::Locale::En.text(),
             typo,
             zoom_pending: false,
             key_scale: 1.,
@@ -276,7 +278,7 @@ impl CalculatorApp {
     pub fn show(&mut self, ctx: &egui::Context) {
         self.trace_first_frame();
         if let Some(draft) = &mut self.draft {
-            match draft.show(ctx, self.typo.desktop) {
+            match draft.show(ctx, self.typo.desktop, self.text.appearance) {
                 Action::Editing => return,
                 Action::Apply if *draft != self.typo.prefs => {
                     self.typo.prefs = *draft;
@@ -318,12 +320,12 @@ impl CalculatorApp {
             self.about_window(ctx);
         }
         if self.save_failed {
-            egui::Window::new("Appearance")
+            egui::Window::new(self.text.appearance.heading)
                 .open(&mut self.save_failed)
                 .collapsible(false)
                 .resizable(false)
                 .show(ctx, |ui| {
-                    ui.label("Settings could not be saved.\nChanges apply to this session only.");
+                    ui.label(self.text.appearance.failed);
                 });
         }
         self.sync_window(ctx);
@@ -344,20 +346,20 @@ impl CalculatorApp {
     fn menus(&mut self, ui: &mut egui::Ui) {
         self.menu_style(ui);
         egui::menu::bar(ui, |ui| {
-            ui.menu_button("View", |ui| {
+            ui.menu_button(self.text.menu.view, |ui| {
                 self.menu_style(ui);
                 let room = ui.ctx().screen_rect().height() - self.typo.menu_height() - 18.;
                 ScrollArea::vertical()
                     .max_height(room.max(50.))
                     .show(ui, |ui| self.view_menu(ui));
             });
-            ui.menu_button("Edit", |ui| {
+            ui.menu_button(self.text.menu.edit, |ui| {
                 self.menu_style(ui);
                 self.edit_menu(ui)
             });
-            ui.menu_button("Help", |ui| {
+            ui.menu_button(self.text.menu.help, |ui| {
                 self.menu_style(ui);
-                if ui.button("About Calculator").clicked() {
+                if ui.button(self.text.menu.about).clicked() {
                     self.about = true;
                     ui.close_menu();
                 }
@@ -366,33 +368,65 @@ impl CalculatorApp {
     }
 
     fn view_menu(&mut self, ui: &mut egui::Ui) {
-        self.mode_item(ui, "Standard    Alt+1", Mode::Standard);
-        self.mode_item(ui, "Scientific    Alt+2", Mode::Scientific);
-        self.mode_item(ui, "Programmer    Alt+3", Mode::Programmer);
-        self.mode_item(ui, "Statistics    Alt+4", Mode::Statistics);
+        self.mode_item(
+            ui,
+            &format!("{}    Alt+1", self.text.menu.standard),
+            Mode::Standard,
+        );
+        self.mode_item(
+            ui,
+            &format!("{}    Alt+2", self.text.menu.scientific),
+            Mode::Scientific,
+        );
+        self.mode_item(
+            ui,
+            &format!("{}    Alt+3", self.text.menu.programmer),
+            Mode::Programmer,
+        );
+        self.mode_item(
+            ui,
+            &format!("{}    Alt+4", self.text.menu.statistics),
+            Mode::Statistics,
+        );
         ui.separator();
-        if ui.button("Appearance…").clicked() {
+        if ui.button(self.text.menu.appearance).clicked() {
             self.draft = Some(self.typo.prefs);
             ui.close_menu();
             ui.ctx().request_repaint();
         }
-        self.panel_item(ui, "History    Ctrl+H", Panel::History);
+        self.panel_item(
+            ui,
+            &format!("{}    Ctrl+H", self.text.menu.history),
+            Panel::History,
+        );
         if ui
-            .selectable_label(self.session.grouping(), "Digit grouping")
+            .selectable_label(self.session.grouping(), self.text.menu.grouping)
             .clicked()
         {
             self.session.apply(Command::ToggleGrouping);
             ui.close_menu();
         }
-        self.panel_item(ui, "Basic    Ctrl+F4", Panel::None);
-        self.panel_item(ui, "Unit conversion    Ctrl+U", Panel::Units);
-        self.panel_item(ui, "Date calculation    Ctrl+E", Panel::Date);
-        ui.menu_button("Worksheets", |ui| {
+        self.panel_item(
+            ui,
+            &format!("{}    Ctrl+F4", self.text.menu.basic),
+            Panel::None,
+        );
+        self.panel_item(
+            ui,
+            &format!("{}    Ctrl+U", self.text.menu.units),
+            Panel::Units,
+        );
+        self.panel_item(
+            ui,
+            &format!("{}    Ctrl+E", self.text.menu.date),
+            Panel::Date,
+        );
+        ui.menu_button(self.text.menu.sheets, |ui| {
             self.menu_style(ui);
-            self.panel_item(ui, "Mortgage", Panel::Mortgage);
-            self.panel_item(ui, "Vehicle lease", Panel::Lease);
-            self.panel_item(ui, "Fuel economy (mpg)", Panel::Mpg);
-            self.panel_item(ui, "Fuel economy (L/100 km)", Panel::LitersPer100);
+            self.panel_item(ui, self.text.menu.mortgage, Panel::Mortgage);
+            self.panel_item(ui, self.text.menu.lease, Panel::Lease);
+            self.panel_item(ui, self.text.menu.mpg, Panel::Mpg);
+            self.panel_item(ui, self.text.menu.liters, Panel::LitersPer100);
         });
     }
 
@@ -415,20 +449,29 @@ impl CalculatorApp {
     }
 
     fn edit_menu(&mut self, ui: &mut egui::Ui) {
-        if ui.button("Copy    Ctrl+C").clicked() {
+        if ui
+            .button(&format!("{}    Ctrl+C", self.text.menu.copy))
+            .clicked()
+        {
             if let Effect::Copy(text) = self.session.apply(Command::Copy) {
                 ui.ctx().copy_text(text);
             }
             ui.close_menu();
         }
-        if ui.button("Paste    Ctrl+V").clicked() {
+        if ui
+            .button(&format!("{}    Ctrl+V", self.text.menu.paste))
+            .clicked()
+        {
             if let Some(text) = read_clipboard() {
                 self.session.paste(&text);
             }
             ui.close_menu();
         }
         ui.separator();
-        if ui.button("Clear history    Ctrl+Shift+D").clicked() {
+        if ui
+            .button(&format!("{}    Ctrl+Shift+D", self.text.menu.clear))
+            .clicked()
+        {
             self.session.apply(Command::ClearHistory);
             ui.close_menu();
         }
@@ -452,7 +495,7 @@ impl CalculatorApp {
             self.typo,
             &self.session,
             !self.editing_panel,
-            acalc::engine::error::CalcError::message,
+            self.text,
         );
         let (header, keys) = if spec.header > 0.0 {
             take_top(rest, spec.header, layout::SECTION_GAP)
@@ -590,9 +633,17 @@ impl CalculatorApp {
     fn angle_row(&mut self, ui: &mut egui::Ui, rect: Rect) {
         segment_track(ui, rect);
         for (i, (label, angle, cmd)) in [
-            ("Degrees", AngleMode::Degrees, Command::Degrees),
-            ("Radians", AngleMode::Radians, Command::Radians),
-            ("Grads", AngleMode::Grads, Command::Grads),
+            (
+                self.text.panel.degrees,
+                AngleMode::Degrees,
+                Command::Degrees,
+            ),
+            (
+                self.text.panel.radians,
+                AngleMode::Radians,
+                Command::Radians,
+            ),
+            (self.text.panel.grads, AngleMode::Grads, Command::Grads),
         ]
         .into_iter()
         .enumerate()
@@ -819,10 +870,13 @@ impl CalculatorApp {
     fn statistics_pad(&mut self, ui: &mut egui::Ui, grid: &Grid) {
         let list = grid.span(0, 0, 3, 2);
         self.data_list(ui, list);
-        if self
-            .pad()
-            .key(ui, grid.span(0, 2, 2, 1), "Add", Kind::Equal, true)
-        {
+        if self.pad().key(
+            ui,
+            grid.span(0, 2, 2, 1),
+            self.text.panel.add,
+            Kind::Equal,
+            true,
+        ) {
             self.session.apply(Command::AddDatum);
         }
         if self
@@ -890,7 +944,7 @@ impl CalculatorApp {
         );
         ui.allocate_new_ui(UiBuilder::new().max_rect(rect.shrink(6.0)), |ui| {
             ui.label(
-                RichText::new(format!("Data ({})", lines.len()))
+                RichText::new((self.text.count)(lines.len()))
                     .font(self.typo.font(Role::Caption))
                     .color(theme::CAPTION_TEXT),
             );
@@ -931,7 +985,7 @@ impl CalculatorApp {
     }
 
     fn history_panel(&mut self, ui: &mut egui::Ui) {
-        panel_title(ui, "History");
+        panel_title(ui, self.text.menu.history);
         let rows: Vec<(usize, String, String)> = self
             .session
             .history()
@@ -946,7 +1000,7 @@ impl CalculatorApp {
             .max_height(list_height)
             .show(ui, |ui| {
                 if rows.is_empty() {
-                    ui.label(RichText::new("No history yet.").color(theme::TEXT_MUTED));
+                    ui.label(RichText::new(self.text.panel.empty).color(theme::TEXT_MUTED));
                 }
                 for (i, expression, result) in &rows {
                     if history_row(ui, self.typo, expression, result) {
@@ -958,22 +1012,22 @@ impl CalculatorApp {
             self.session.recall(index);
         }
         ui.add_space(6.0);
-        if ui.button("Clear history").clicked() {
+        if ui.button(self.text.menu.clear).clicked() {
             self.session.apply(Command::ClearHistory);
         }
     }
 
     fn units_panel(&mut self, ui: &mut egui::Ui) {
-        panel_title(ui, "Unit conversion");
+        panel_title(ui, self.text.menu.units);
         let Some(form) = self.session.unit_form_mut() else {
             return;
         };
         let mut category = form.category;
         ComboBox::from_id_salt("unit-category")
-            .selected_text(category.label())
+            .selected_text((self.text.category)(category))
             .show_ui(ui, |ui| {
                 for item in Category::all() {
-                    ui.selectable_value(&mut category, *item, item.label());
+                    ui.selectable_value(&mut category, *item, (self.text.category)(*item));
                 }
             });
         if category != form.category {
@@ -981,55 +1035,83 @@ impl CalculatorApp {
             form.from_index = 0;
             form.to_index = 1.min(units::units(category).len().saturating_sub(1));
         }
-        let names: Vec<&str> = units::units(form.category).iter().map(|u| u.name).collect();
+        let names: Vec<&str> = units::units(form.category)
+            .iter()
+            .map(|u| (self.text.unit)(u.id))
+            .collect();
         let mut from_index = form.from_index.min(names.len().saturating_sub(1));
         let mut to_index = form.to_index.min(names.len().saturating_sub(1));
-        combo_index(ui, "unit-from", "From", &names, &mut from_index);
-        combo_index(ui, "unit-to", "To", &names, &mut to_index);
+        combo_index(
+            ui,
+            "unit-from",
+            self.text.panel.unit_from,
+            &names,
+            &mut from_index,
+        );
+        combo_index(
+            ui,
+            "unit-to",
+            self.text.panel.unit_to,
+            &names,
+            &mut to_index,
+        );
         form.from_index = from_index;
         form.to_index = to_index;
-        ui.label("Value");
+        ui.label(self.text.panel.value);
         let value_edit = ui.add(TextEdit::singleline(&mut form.input).desired_width(240.0));
         self.editing_panel |= value_edit.has_focus();
-        let (form, _) = self.session.unit_form_with_result().unwrap();
-        ui.label(format!("Result: {}", form.output));
+        let (form, cached) = self.session.unit_form_with_result().unwrap();
+        let value = match cached {
+            Some(Err(e)) => (self.text.error)(*e),
+            _ => &form.output,
+        };
+        ui.label((self.text.result)(value));
     }
 
     fn date_panel(&mut self, ui: &mut egui::Ui) {
-        panel_title(ui, "Date calculation");
+        panel_title(ui, self.text.menu.date);
         let Some(form) = self.session.date_form_mut() else {
             return;
         };
-        ui.label("From");
+        ui.label(self.text.panel.date_from);
         self.editing_panel |= date_row(
             ui,
             &mut form.from_year,
             &mut form.from_month,
             &mut form.from_day,
         );
-        ui.label("To");
+        ui.label(self.text.panel.date_to);
         self.editing_panel |= date_row(ui, &mut form.to_year, &mut form.to_month, &mut form.to_day);
-        let (form, _) = self.session.date_form_with_result().unwrap();
-        ui.label(&form.difference);
+        let (_, dates) = self.session.date_form_with_result().unwrap();
+        ui.label(
+            dates
+                .difference
+                .map(self.text.span)
+                .unwrap_or_else(|e| (self.text.error)(e).into()),
+        );
         ui.separator();
-        ui.label("Add or subtract from the From date");
+        ui.label(self.text.panel.shift);
         let form = self.session.date_form_mut().unwrap();
         ui.horizontal(|ui| {
-            self.editing_panel |= labeled_edit(ui, "Years", &mut form.add_years);
-            self.editing_panel |= labeled_edit(ui, "Months", &mut form.add_months);
-            self.editing_panel |= labeled_edit(ui, "Days", &mut form.add_days);
+            self.editing_panel |= labeled_edit(ui, self.text.panel.years, &mut form.add_years);
+            self.editing_panel |= labeled_edit(ui, self.text.panel.months, &mut form.add_months);
+            self.editing_panel |= labeled_edit(ui, self.text.panel.days, &mut form.add_days);
         });
-        let (form, _) = self.session.date_form_with_result().unwrap();
-        ui.label(format!("Result: {}", form.shifted));
+        let (form, dates) = self.session.date_form_with_result().unwrap();
+        let value = match dates.shifted {
+            Ok(_) => &form.shifted,
+            Err(e) => (self.text.error)(e),
+        };
+        ui.label((self.text.result)(value));
     }
 
     fn sheet_panel(&mut self, ui: &mut egui::Ui) {
         let title = match self.session.panel() {
-            Panel::Mortgage => "Mortgage",
-            Panel::Lease => "Vehicle lease",
-            Panel::Mpg => "Fuel economy (mpg)",
-            Panel::LitersPer100 => "Fuel economy (L/100 km)",
-            _ => "Worksheet",
+            Panel::Mortgage => self.text.menu.mortgage,
+            Panel::Lease => self.text.menu.lease,
+            Panel::Mpg => self.text.menu.mpg,
+            Panel::LitersPer100 => self.text.menu.liters,
+            _ => return,
         };
         panel_title(ui, title);
         let mut focused = false;
@@ -1037,16 +1119,25 @@ impl CalculatorApp {
             let Some(form) = self.session.sheet_mut() else {
                 return;
             };
-            let labels: Vec<&str> = form.kind.labels().to_vec();
-            ui.label("Solve for");
+            let labels: Vec<&str> = form
+                .kind
+                .fields()
+                .iter()
+                .copied()
+                .map(self.text.field)
+                .collect();
+            ui.label(self.text.panel.solve);
             let mut unknown = form.unknown;
             for (i, label) in labels.iter().enumerate() {
                 ui.radio_value(&mut unknown, i, *label);
             }
 
             form.unknown = unknown;
-            let (form, _) = self.session.sheet_with_result(false).unwrap();
-            let result = form.result.clone();
+            let (form, cached) = self.session.sheet_with_result(false).unwrap();
+            let result = match cached {
+                Ok(_) => form.result.clone(),
+                Err(e) => (self.text.error)(*e).to_owned(),
+            };
             let form = self.session.sheet_mut().unwrap();
             for (i, label) in labels.iter().enumerate() {
                 ui.label(*label);
@@ -1059,12 +1150,16 @@ impl CalculatorApp {
                     focused |= edit.has_focus();
                 }
             }
-            let force = ui.button("Calculate").clicked();
-            let (form, _) = self.session.sheet_with_result(force).unwrap();
-            if result != form.result {
+            let force = ui.button(self.text.panel.calculate).clicked();
+            let (form, cached) = self.session.sheet_with_result(force).unwrap();
+            let value = match cached {
+                Ok(_) => &form.result,
+                Err(e) => (self.text.error)(*e),
+            };
+            if result != value {
                 ui.ctx().request_repaint();
             }
-            ui.label(format!("Result: {}", form.result));
+            ui.label((self.text.result)(value));
         }
         self.editing_panel |= focused;
     }
@@ -1072,17 +1167,17 @@ impl CalculatorApp {
     fn about_window(&mut self, ctx: &egui::Context) {
         let mut open = self.about;
         let mut close = false;
-        egui::Window::new("About Calculator")
+        egui::Window::new(self.text.menu.about)
             .open(&mut open)
             .collapsible(false)
             .resizable(false)
             .show(ctx, |ui| {
                 ui.label(concat!("acalc ", env!("CARGO_PKG_VERSION")));
-                ui.label("A native calculator modeled on Windows 7 / Server 2012 Calculator.");
-                ui.label("Standard arithmetic is left to right. Scientific mode uses precedence.");
+                ui.label(self.text.about.description);
+                ui.label(self.text.about.precedence);
                 for (title, text) in [
                     ("acalc (GPL-3.0-only)", include_str!("../LICENSE")),
-                    ("Font licenses", crate::fonts::LICENSES),
+                    (self.text.about.fonts, crate::fonts::LICENSES),
                 ] {
                     ui.collapsing(title, |ui| {
                         ScrollArea::vertical()
@@ -1092,7 +1187,7 @@ impl CalculatorApp {
                             });
                     });
                 }
-                close = ui.button("OK").clicked();
+                close = ui.button(self.text.about.ok).clicked();
             });
         self.about = open && !close;
     }

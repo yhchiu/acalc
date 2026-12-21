@@ -1,0 +1,204 @@
+//! The UI owns one complete, static catalog. No translation is used as an ID.
+use acalc::engine::{
+    dates::DateSpan,
+    session::SheetField,
+    units::{Category, UnitId},
+    worksheets::{FuelField, LeaseField, MortgageField},
+    CalcError,
+};
+
+mod en;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Locale {
+    En,
+}
+
+impl Locale {
+    pub fn text(self) -> &'static Catalog {
+        match self {
+            Self::En => &en::TEXT,
+        }
+    }
+}
+
+// Generate the iterable inventory and required fields together. Enum lookups
+// use exhaustive matches in each translation, including the worksheet targets.
+macro_rules! catalog {
+    ($($group:ident: $ty:ident { $($key:ident),+ $(,)? }),+ $(,)?) => {
+        $(
+            #[derive(Clone, Copy)]
+            pub struct $ty { $(pub $key: &'static str),+ }
+        )+
+
+        #[derive(Clone, Copy)]
+        pub struct Catalog {
+            $(pub $group:$ty,)+
+            pub error:fn(CalcError)->&'static str,
+            pub category:fn(Category)->&'static str,
+            pub unit:fn(UnitId)->&'static str,
+            pub field:fn(SheetField)->&'static str,
+            pub span:fn(DateSpan)->String,
+            pub count:fn(usize)->String,
+            pub result:fn(&str)->String,
+        }
+
+        #[cfg(test)]
+        impl Catalog {
+            fn fixed(&self)->Vec<(String,String)> {
+                vec![$($( (concat!(stringify!($group),".",stringify!($key)).into(),self.$group.$key.into()), )+)+]
+            }
+        }
+    }
+}
+catalog! {
+    menu: Menu { title, view, edit, help, standard, scientific, programmer, statistics, appearance, history, grouping, basic, units, date, sheets, mortgage, lease, mpg, liters, copy, paste, clear, about },
+    panel: PanelText { degrees, radians, grads, add, empty, unit_from, unit_to, value, date_from, date_to, shift, years, months, days, solve, calculate, drag },
+    appearance: Settings { heading, default, mono, keys, result, interface, reset, apply, cancel, failed },
+    about: About { description, precedence, fonts, ok },
+}
+
+#[cfg(test)]
+pub const CATALOGS: &[(&str, &Catalog)] = &[("en", &en::TEXT)];
+
+#[cfg(test)]
+impl Catalog {
+    pub fn messages(&self) -> Vec<(String, String)> {
+        use acalc::engine::{session::SheetKind, units::units};
+        let mut inventory = self.fixed();
+        for err in [
+            CalcError::DivideByZero,
+            CalcError::InvalidInput,
+            CalcError::Overflow,
+        ] {
+            inventory.push((format!("error.{err:?}"), (self.error)(err).into()));
+        }
+        for &category in Category::all() {
+            inventory.push((
+                format!("category.{category:?}"),
+                (self.category)(category).into(),
+            ));
+            for unit in units(category) {
+                inventory.push((format!("unit.{:?}", unit.id), (self.unit)(unit.id).into()));
+            }
+        }
+        for sheet in [
+            SheetKind::Mortgage,
+            SheetKind::Lease,
+            SheetKind::Mpg,
+            SheetKind::LitersPer100,
+        ] {
+            for &field in sheet.fields() {
+                inventory.push((format!("field.{field:?}"), (self.field)(field).into()));
+            }
+        }
+        for (years, months, days, total_days) in [
+            (0, 0, 0, 0),
+            (1, 0, 0, 366),
+            (0, 1, 1, 32),
+            (0, 0, -1, -1),
+            (-1, -2, -3, -431),
+            (2, 3, 4, 824),
+        ] {
+            let span = DateSpan {
+                years,
+                months,
+                days,
+                total_days,
+            };
+            inventory.push((format!("span.{total_days}"), (self.span)(span)));
+        }
+        for count in [0, 1, 27] {
+            inventory.push((format!("count.{count}"), (self.count)(count)));
+        }
+        inventory.push(("result".into(), (self.result)("-1.23e+45")));
+        inventory
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use acalc::engine::units::units;
+    #[test]
+    fn all_messages_and_numeric_arguments_are_present() {
+        for &(code, text) in CATALOGS {
+            let messages = text.messages();
+            for (key, value) in &messages {
+                assert!(
+                    !value.trim().is_empty() && !value.contains(['{', '}']),
+                    "{code} {key}: {value}"
+                );
+            }
+            for (prefix, n) in [
+                ("field.", 16),
+                ("unit.", 75),
+                ("category.", 11),
+                ("error.", 3),
+            ] {
+                assert_eq!(
+                    messages
+                        .iter()
+                        .filter(|(k, _)| k.starts_with(prefix))
+                        .count(),
+                    n
+                );
+            }
+            for count in [0, 1, 27] {
+                assert!((text.count)(count).contains(&count.to_string()));
+            }
+            assert!((text.result)("-1.23e+45").contains("-1.23e+45"));
+            for sign in [-1, 1] {
+                let span = DateSpan {
+                    years: 2 * sign,
+                    months: 3 * sign,
+                    days: 4 * sign,
+                    total_days: 824 * i64::from(sign),
+                };
+                let value = (text.span)(span);
+                let numbers: Vec<i64> = value
+                    .split(|c: char| !c.is_ascii_digit() && c != '-')
+                    .filter_map(|word| word.parse().ok())
+                    .collect();
+                assert_eq!(
+                    numbers,
+                    [2, 3, 4, 824].map(|n| n * i64::from(sign)),
+                    "{code} {value}"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn english_names_and_inflection() {
+        let text = Locale::En.text();
+        for &category in Category::all() {
+            assert_eq!((text.category)(category), category.label());
+            for unit in units(category) {
+                assert_eq!((text.unit)(unit.id), unit.name);
+            }
+        }
+        for (years, months, days, total_days, expected) in [
+            (1, 0, 0, 366, "1 year, 0 months, 0 days (366 total days)"),
+            (0, 0, -1, -1, "0 years, 0 months, -1 day (-1 total day)"),
+            (
+                -1,
+                -1,
+                -2,
+                -398,
+                "-1 year, -1 month, -2 days (-398 total days)",
+            ),
+            (2, 1, 1, 762, "2 years, 1 month, 1 day (762 total days)"),
+        ] {
+            assert_eq!(
+                (text.span)(DateSpan {
+                    years,
+                    months,
+                    days,
+                    total_days
+                }),
+                expected
+            );
+        }
+    }
+}

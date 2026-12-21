@@ -46,7 +46,7 @@ impl Display {
         typo: Typography,
         session: &Session,
         keyboard: bool,
-        error_text: impl FnOnce(acalc::engine::error::CalcError) -> &'static str,
+        text: &crate::i18n::Catalog,
     ) {
         let painter = ui.painter_at(rect);
         painter.rect(
@@ -91,7 +91,7 @@ impl Display {
         }
         let result = session.display_result();
         let error = result.is_err();
-        let value = result.unwrap_or_else(|e| error_text(e).to_owned());
+        let value = result.unwrap_or_else(|e| (text.error)(e).to_owned());
         let galley = fit(&painter, typo, &value, bottom.width(), error);
         if self.previous != value || galley.size().x <= bottom.width() {
             self.offset = 0.;
@@ -141,7 +141,7 @@ impl Display {
                     theme::ACCENT,
                 );
             }
-            response.on_hover_text("Drag, scroll or use ← →, Home and End");
+            response.on_hover_text(text.panel.drag);
             bottom = view;
         }
         let pos = Align2::RIGHT_CENTER
@@ -232,12 +232,19 @@ mod tests {
         let typo = Typography::initial(Appearance::default());
         let mut session = Session::new();
         session.paste("?");
-        for message in ["Invalid input", "123"] {
+        for (message, error) in [
+            ("Invalid input", crate::i18n::Locale::En.text().error),
+            ("123", |_| "123"),
+        ] {
+            let text = crate::i18n::Catalog {
+                error,
+                ..*crate::i18n::Locale::En.text()
+            };
             let out = ctx.run(Default::default(), |ctx| {
                 egui::CentralPanel::default().show(ctx, |ui| {
                     let rect =
                         Rect::from_min_size(ui.min_rect().min, vec2(500., typo.display_height()));
-                    Display::default().show(ui, rect, typo, &session, true, |_| message);
+                    Display::default().show(ui, rect, typo, &session, true, &text);
                 });
             });
             assert!(out.shapes.iter().any(|s| match &s.shape {

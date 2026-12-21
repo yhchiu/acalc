@@ -57,7 +57,12 @@ impl Appearance {
         }
     }
 
-    pub fn show(&mut self, ctx: &egui::Context, desktop: Desktop) -> Action {
+    pub fn show(
+        &mut self,
+        ctx: &egui::Context,
+        desktop: Desktop,
+        labels: crate::i18n::Settings,
+    ) -> Action {
         if ctx.input(|i| i.key_pressed(egui::Key::Escape)) {
             return Action::Cancel;
         }
@@ -79,29 +84,30 @@ impl Appearance {
                         ui.set_width(width);
                         ui.spacing_mut().item_spacing = vec2(6.0, 8.0);
                         ui.spacing_mut().interact_size.y = (desktop.general * 1.7).max(24.);
-                        ui.heading("Appearance");
+                        ui.heading(labels.heading);
                         self.preview(ui, desktop);
                         ui.horizontal(|ui| {
-                            ui.radio_value(&mut self.monospace, false, "Default");
+                            ui.radio_value(&mut self.monospace, false, labels.default);
                             ui.radio_value(
                                 &mut self.monospace,
                                 true,
-                                RichText::new("Monospace").monospace(),
+                                RichText::new(labels.mono).monospace(),
                             );
                         });
                         ui.spacing_mut().slider_width = width - desktop.general * 8.5;
                         egui::Grid::new("appearance")
                             .spacing([6.0, 6.0])
                             .show(ui, |ui| {
-                                for (name, value) in
-                                    [("Keypad", &mut self.keys), ("Result", &mut self.result)]
-                                {
+                                for (name, value) in [
+                                    (labels.keys, &mut self.keys),
+                                    (labels.result, &mut self.result),
+                                ] {
                                     ui.label(name);
                                     ui.add(egui::Slider::new(value, FONT_RANGE).show_value(false));
                                     ui.label(format!("{value}%"));
                                     ui.end_row();
                                 }
-                                ui.label("Interface");
+                                ui.label(labels.interface);
                                 let mut index = ZOOM_LEVELS
                                     .iter()
                                     .position(|n| *n == self.zoom)
@@ -116,7 +122,7 @@ impl Appearance {
                             });
                         ui.separator();
                         ui.horizontal(|ui| {
-                            if ui.button("Reset").clicked() {
+                            if ui.button(labels.reset).clicked() {
                                 *self = Self::default();
                                 action = Action::Apply;
                             }
@@ -124,14 +130,14 @@ impl Appearance {
                                 egui::Layout::right_to_left(egui::Align::Center),
                                 |ui| {
                                     let apply = egui::Button::new(
-                                        RichText::new("Apply").color(Color32::WHITE),
+                                        RichText::new(labels.apply).color(Color32::WHITE),
                                     )
                                     .fill(theme::ACCENT)
                                     .min_size(vec2(58.0, 26.0));
                                     if ui.add(apply).clicked() {
                                         action = Action::Apply;
                                     }
-                                    if ui.button("Cancel").clicked() {
+                                    if ui.button(labels.cancel).clicked() {
                                         action = Action::Cancel;
                                     }
                                 },
@@ -191,7 +197,11 @@ fn appearance_controls_edit_the_draft_and_restore_defaults() {
         };
         let mut action = Action::Editing;
         let output = ctx.run(input, |ctx| {
-            action = draft.show(ctx, Desktop::resolve(None, None))
+            action = draft.show(
+                ctx,
+                Desktop::resolve(None, None),
+                crate::i18n::Locale::En.text().appearance,
+            )
         });
         (action, output.shapes)
     };

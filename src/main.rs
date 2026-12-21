@@ -8,6 +8,7 @@ mod appearance_ui;
 mod desktop;
 mod display;
 mod fonts;
+mod i18n;
 mod layout;
 #[cfg(any(windows, target_os = "linux", feature = "software-render"))]
 mod software;
@@ -45,7 +46,7 @@ fn main() -> eframe::Result<()> {
         let size = typo.window_size(mode, panel);
         let minimum = typo.min_window_size(mode, panel);
         let viewport = egui::ViewportBuilder::default()
-            .with_title("Calculator")
+            .with_title(i18n::Locale::En.text().menu.title)
             .with_inner_size(size * scale)
             .with_min_inner_size(minimum * scale)
             .with_resizable(true)
