@@ -43,7 +43,7 @@
 | ✓ [09 簡體中文](issues/09-zh-cn.md) | 08 | 大陸用語、SC 子集與繁簡對照 |
 | ✓ [10 日文](issues/10-ja.md) | 08 | 日文句型、JP 子集與假名排版 |
 | ✓ [11 韓文](issues/11-ko.md) | 08 | 韓文句型、KR 子集與音節覆蓋 |
-| [12 讀取系統介面語言](issues/12-system-locale.md) | 06 | 三平台來源、優先順序與回退 |
+| ◐ [12 讀取系統介面語言](issues/12-system-locale.md) | 06 | 三平台來源、優先順序與回退 |
 | [13 啟用即時切換與本地化標題](issues/13-switching.md) | 09–12 | 完整五語入口、切換及重新啟動 |
 | [14 驗證跨平台正式產物](issues/14-release-tests.md) | 13 | GUI、封裝、相容性與 CI 測試 |
 | [15 更新說明與驗證報告](issues/15-documentation.md) | 14 | 操作說明、實測差異與未覆蓋環境 |

@@ -24,6 +24,8 @@ version = "1.0.0"
 dependencies = [
  "arboard",
  "bigdecimal",
+ "core-foundation",
+ "core-foundation-sys",
  "eframe",
  "egui-winit",
  "epaint_default_fonts",
