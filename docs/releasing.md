@@ -4,7 +4,7 @@
 
 ## Prepare the version
 
-Update `package.version` in [Cargo.toml](../Cargo.toml). Use three numeric components from 0 to 65535, such as `1.0.0`. Run `cargo check` to refresh the lockfile. Run the [tests](testing.md) and commit the manifest and any lockfile changes.
+Update `package.version` in [Cargo.toml](../Cargo.toml). Use three numeric components from 0 to 65535, such as `1.1.0`. Run `cargo check` to refresh the lockfile. Run the [tests](testing.md) and commit the manifest and any lockfile changes.
 
 ## Check the downloads locally
 
@@ -27,4 +27,4 @@ git tag "$tag"
 git push origin "$tag"
 ```
 
-The [workflow](../.github/workflows/build.yml) builds and tests packages on pushes and pull requests. Only a pushed tag matching the Cargo version (for example `v1.0.0`) triggers publication after staging and GUI tests pass. The release job verifies the checksums again and creates a release with generated notes. Only that job has write access. It will not replace an existing release.
+The [workflow](../.github/workflows/build.yml) builds and tests packages on pushes and pull requests. Only a pushed tag matching the Cargo version (for example `v1.1.0`) triggers publication after staging and GUI tests pass. The release job verifies the checksums again and creates a release with generated notes. Only that job has write access. It will not replace an existing release.

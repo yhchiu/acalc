@@ -4,7 +4,7 @@
 
 ## 設定版本
 
-修改 [Cargo.toml](../Cargo.toml) 的 `package.version`。版本號由三個介於 0 到 65535 的整數組成，例如 `1.0.0`。執行 `cargo check` 更新鎖定檔，完成[測試](testing.zh-TW.md)後，將版本與鎖定檔的變更一起提交。
+修改 [Cargo.toml](../Cargo.toml) 的 `package.version`。版本號由三個介於 0 到 65535 的整數組成，例如 `1.1.0`。執行 `cargo check` 更新鎖定檔，完成[測試](testing.zh-TW.md)後，將版本與鎖定檔的變更一起提交。
 
 ## 在本機檢查發行檔
 
@@ -27,4 +27,4 @@ git tag "$tag"
 git push origin "$tag"
 ```
 
-[工作流程](../.github/workflows/build.yml)會在推送和 pull request 時建置並測試各平台套件。只有推送符合 Cargo 版本的標籤（例如 `v1.0.0`），且發行檔檢查與 GUI 測試都通過，才會觸發發布。發布作業會再次核對校驗碼，並建立附有自動產生之版本說明的 Release。只有這項作業有寫入權限，且不會覆蓋既有的 Release。
+[工作流程](../.github/workflows/build.yml)會在推送和 pull request 時建置並測試各平台套件。只有推送符合 Cargo 版本的標籤（例如 `v1.1.0`），且發行檔檢查與 GUI 測試都通過，才會觸發發布。發布作業會再次核對校驗碼，並建立附有自動產生之版本說明的 Release。只有這項作業有寫入權限，且不會覆蓋既有的 Release。
