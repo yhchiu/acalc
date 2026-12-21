@@ -155,13 +155,18 @@ mod tests {
                         g.mesh_bounds
                     );
                 }
-                if let Some((_, catalog)) = crate::i18n::CATALOGS
-                    .iter()
-                    .find(|(tag, _)| *tag == locale.code())
-                {
-                    for (key, text) in catalog.messages() {
-                        check_source(&defs, &fonts, &id, locale, &key, &text).unwrap();
-                    }
+                if locale == Locale::Ko {
+                    let mixed = "결과: -12.3 연료 소비량(L/100 km)";
+                    let g = fonts.layout_no_wrap(mixed.into(), id.clone(), Color32::BLACK);
+                    assert!(
+                        g.rect.expand(1.).contains_rect(g.mesh_bounds),
+                        "{:?} {:?}",
+                        g.rect,
+                        g.mesh_bounds
+                    );
+                }
+                for (key, text) in locale.text().messages() {
+                    check_source(&defs, &fonts, &id, locale, &key, &text).unwrap();
                 }
             }
         }

@@ -1,6 +1,6 @@
 //! Exercise the actual painted labels, including the selected font stack.
 use super::*;
-use crate::i18n::{Locale, CATALOGS};
+use crate::i18n::Locale;
 use acalc::engine::{dates::DateSpan, CalcError};
 
 fn localized(ctx: &egui::Context, typo: Typography, locale: Locale) -> CalculatorApp {
@@ -50,12 +50,6 @@ fn expect(out: &egui::FullOutput, label: &str) {
     );
 }
 
-fn locales() -> impl Iterator<Item = Locale> {
-    Locale::ALL
-        .into_iter()
-        .filter(|l| CATALOGS.iter().any(|(c, _)| *c == l.code()))
-}
-
 #[test]
 fn mode_layout_matrix() {
     // Sweep individual controls, then the low and high extremes together.
@@ -73,7 +67,7 @@ fn mode_layout_matrix() {
         (18., 80, 80, 100),
         (18., 150, 150, 200),
     ];
-    for locale in locales() {
+    for locale in Locale::ALL {
         for monospace in [false, true] {
             for (menu, keys, result, zoom) in configurations {
                 let mut typo = Typography::initial(Appearance {
@@ -194,7 +188,7 @@ fn click_target(ctx: &egui::Context, app: &mut CalculatorApp, min: bool, label: 
 
 #[test]
 fn all_panels_dialogs_and_errors() {
-    for locale in locales() {
+    for locale in Locale::ALL {
         let text = locale.text();
         let m = text.menu;
         assert!(!m.title.is_empty());
@@ -321,4 +315,130 @@ fn traditional_chinese_date_span() {
         }),
         "-1 年 0 個月 0 天（共 -366 天）"
     );
+}
+
+#[test]
+fn worksheet_labels_select_the_same_numeric_inputs() {
+    for language in [Locale::ZhTw, Locale::ZhCn, Locale::Ko] {
+        let ctx = egui::Context::default();
+        let mut app = localized(&ctx, Typography::initial(Appearance::default()), language);
+        for (panel, inputs, target, labels, answer) in [
+            (
+                Panel::Mortgage,
+                &["1200", "360", "1", "0", "70"][..],
+                1,
+                ["頭期款", "首付款", "자기자금(대출 제외)"],
+                "360",
+            ),
+            (
+                Panel::Lease,
+                &["30000", "15000", "36", "4", "0"],
+                4,
+                ["每月租金", "月租金", "월 리스료"],
+                "491.6666666666667",
+            ),
+            (
+                Panel::Mpg,
+                &["300", "10", "30"],
+                1,
+                ["用油量（加侖）", "耗油量（加仑）", "연료 사용량(갤런)"],
+                "10",
+            ),
+            (
+                Panel::LitersPer100,
+                &["500", "35", "7"],
+                2,
+                [
+                    "油耗（L/100 km）",
+                    "百公里油耗（L/100 km）",
+                    "연료 소비량(L/100 km)",
+                ],
+                "7",
+            ),
+        ] {
+            app.session.apply(Command::SetPanel(panel));
+            let form = app.session.sheet_mut().unwrap();
+            form.values = inputs.iter().map(|v| v.to_string()).collect();
+            form.unknown = 0;
+            let label = match language {
+                Locale::ZhTw => labels[0],
+                Locale::ZhCn => labels[1],
+                _ => labels[2],
+            };
+            click_target(&ctx, &mut app, true, label);
+            let sheet = app.session.sheet().unwrap();
+            assert_eq!(sheet.unknown, target);
+            assert_eq!(sheet.result, answer);
+            if panel == Panel::Lease {
+                let term = match language {
+                    Locale::ZhTw | Locale::ZhCn => "租期（月）",
+                    _ => "리스 기간(개월)",
+                };
+                click_target(&ctx, &mut app, true, term);
+                assert_eq!(app.session.sheet().unwrap().unknown, 2);
+            }
+        }
+    }
+}
+
+fn click_at(ctx: &egui::Context, app: &mut CalculatorApp, min: bool, pos: egui::Pos2) {
+    let button = |pressed| egui::Event::PointerButton {
+        pos,
+        pressed,
+        button: egui::PointerButton::Primary,
+        modifiers: egui::Modifiers::NONE,
+    };
+    frame(ctx, app, min, vec![egui::Event::PointerMoved(pos)]);
+    frame(ctx, app, min, vec![button(true)]);
+    frame(ctx, app, min, vec![button(false)]);
+}
+
+fn label_rect(out: &egui::FullOutput, label: &str) -> Rect {
+    let (t, clip) = labels(out)
+        .find(|(t, _)| t.galley.text() == label)
+        .unwrap_or_else(|| panic!("missing {label}"));
+    let rect = Rect::from_min_size(t.pos, t.galley.size());
+    assert!(
+        clip.expand(1.).contains_rect(rect),
+        "{label} {rect:?} {clip:?}"
+    );
+    rect
+}
+
+#[test]
+fn japanese_shortcuts_and_long_unit_are_selectable() {
+    let ctx = egui::Context::default();
+    let mut typo = Typography::initial(Appearance::default());
+    typo.desktop.menu = 18.;
+    let mut app = localized(&ctx, typo, Locale::Ja);
+    let mut click = |label: &str| {
+        let out = frame(&ctx, &mut app, true, vec![]);
+        click_at(&ctx, &mut app, true, label_rect(&out, label).center());
+    };
+    click("表示");
+    let out = frame(&ctx, &mut app, true, vec![]);
+    let mode = label_rect(&out, "プログラマー");
+    assert!(mode.right() < label_rect(&out, "Alt+3").left());
+    click_at(&ctx, &mut app, true, mode.center());
+    assert_eq!(app.session.mode(), Mode::Programmer);
+    app.session.set_mode(Mode::Standard);
+    app.session.apply(Command::SetPanel(Panel::Units));
+    let f = app.session.unit_form_mut().unwrap();
+    f.category = Category::Area;
+    f.from_index = 1;
+    let out = frame(&ctx, &mut app, true, vec![]);
+    click_at(
+        &ctx,
+        &mut app,
+        true,
+        label_rect(&out, "平方メートル").center(),
+    );
+    let out = frame(&ctx, &mut app, true, vec![]);
+    click_at(
+        &ctx,
+        &mut app,
+        true,
+        label_rect(&out, "平方センチメートル").center(),
+    );
+    assert_eq!(app.session.unit_form().unwrap().from_index, 0);
 }

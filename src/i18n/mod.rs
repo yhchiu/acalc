@@ -65,15 +65,6 @@ catalog! {
 }
 
 #[cfg(test)]
-pub const CATALOGS: &[(&str, &Catalog)] = &[
-    ("en", &en::TEXT),
-    ("ko", &ko::TEXT),
-    ("ja", &ja::TEXT),
-    ("zh-CN", &zh_cn::TEXT),
-    ("zh-TW", &zh_tw::TEXT),
-];
-
-#[cfg(test)]
 impl Catalog {
     pub fn messages(&self) -> Vec<(String, String)> {
         use acalc::engine::{session::SheetKind, units::units};
@@ -134,7 +125,8 @@ mod tests {
     use acalc::engine::units::units;
     #[test]
     fn all_messages_and_numeric_arguments_are_present() {
-        for &(code, text) in CATALOGS {
+        for locale in Locale::ALL {
+            let (code, text) = (locale.code(), locale.text());
             let messages = text.messages();
             let mut keys = std::collections::HashSet::new();
             for (key, _) in &messages {
@@ -251,8 +243,7 @@ fn export_font_inventory() {
     let mut out = std::fs::File::create_new(path).unwrap();
     for locale in Locale::ALL {
         writeln!(out, "{}\tautonym\t{}", locale.code(), locale.name()).unwrap();
-    }
-    for &(code, catalog) in CATALOGS {
+        let (code, catalog) = (locale.code(), locale.text());
         for (key, text) in catalog.messages() {
             writeln!(out, "{code}\t{key}\t{}", text.replace('\n', " ")).unwrap();
         }
@@ -273,13 +264,12 @@ fn chinese_units_keep_their_region_and_conversion() {
         let name = locale.text().unit;
         assert_eq!(name(GallonsUs), us);
         assert_eq!(name(GallonsUk), uk);
-        for (a, b) in [
-            (FluidOuncesUs, FluidOuncesUk),
-            (Ounces, TroyOunces),
-            (ShortTons, LongTons),
-        ] {
-            assert_ne!(name(a), name(b));
-        }
+        assert_eq!(name(FluidOuncesUs), "美制液量盎司");
+        assert_eq!(name(FluidOuncesUk), "英制液量盎司");
+        assert_eq!(name(Ounces), "盎司");
+        assert_eq!(name(TroyOunces), "金衡盎司");
+        assert!(name(ShortTons).starts_with('短'));
+        assert!(name(LongTons).starts_with(['長', '长']));
         let find = |id| units(Category::Volume).iter().find(|u| u.id == id).unwrap();
         for (id, value) in [(GallonsUs, "3.785411784"), (GallonsUk, "4.54609")] {
             assert_eq!(

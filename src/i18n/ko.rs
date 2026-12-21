@@ -163,7 +163,7 @@ pub static TEXT: Catalog = Catalog {
     },
     field: |id| match id {
         SheetField::Mortgage(MortgageField::Price) => "주택 구입 가격",
-        SheetField::Mortgage(MortgageField::Down) => "계약금",
+        SheetField::Mortgage(MortgageField::Down) => "자기자금(대출 제외)",
         SheetField::Mortgage(MortgageField::Years) => "대출 기간(년)",
         SheetField::Mortgage(MortgageField::Rate) => "연이율(%)",
         SheetField::Mortgage(MortgageField::Payment) => "월 상환액",
@@ -179,7 +179,7 @@ pub static TEXT: Catalog = Catalog {
         SheetField::LitersPer100(FuelField::Fuel) => "연료 사용량(L)",
         SheetField::LitersPer100(FuelField::Economy) => "연료 소비량(L/100 km)",
     },
-    span: |DateSpan{years,months,days,total_days}|format!("{years}년 {months}개월 {days}일(총 {total_days}일)"),
+    span: |DateSpan { years, months, days, total_days }| format!("{years}년 {months}개월 {days}일(총 {total_days}일)"),
     count: |count|format!("데이터 {count}개"),
     result: |value|format!("결과: {value}"),
 };
