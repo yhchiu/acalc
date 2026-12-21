@@ -9,6 +9,7 @@ use acalc::engine::{
 
 mod en;
 mod ja;
+mod ko;
 mod zh_cn;
 mod zh_tw;
 
@@ -22,7 +23,7 @@ impl Locale {
             Self::ZhTw => &zh_tw::TEXT,
             Self::ZhCn => &zh_cn::TEXT,
             Self::Ja => &ja::TEXT,
-            Self::Ko => &en::TEXT,
+            Self::Ko => &ko::TEXT,
         }
     }
 }
@@ -66,6 +67,7 @@ catalog! {
 #[cfg(test)]
 pub const CATALOGS: &[(&str, &Catalog)] = &[
     ("en", &en::TEXT),
+    ("ko", &ko::TEXT),
     ("ja", &ja::TEXT),
     ("zh-CN", &zh_cn::TEXT),
     ("zh-TW", &zh_tw::TEXT),
@@ -322,4 +324,23 @@ fn japanese_calendar_and_count() {
     for (key, text) in text.messages() {
         assert!(!text.contains(['\u{3099}', '\u{309a}']), "ja {key}");
     }
+}
+
+#[test]
+fn korean_uses_composed_syllables_and_preserves_units() {
+    let text = Locale::Ko.text();
+    for (key, value) in text.messages() {
+        assert!(!value.chars().any(|ch|matches!(ch as u32,0x1100..=0x11ff|0x3130..=0x318f|0xa960..=0xa97f|0xd7b0..=0xd7ff)),"ko {key}: {value}");
+    }
+    assert_eq!(
+        (text.span)(DateSpan {
+            years: -1,
+            months: -2,
+            days: -3,
+            total_days: -431
+        }),
+        "-1년 -2개월 -3일(총 -431일)"
+    );
+    assert_eq!((text.count)(0), "데이터 0개");
+    assert_eq!((text.result)("-12.3"), "결과: -12.3");
 }
