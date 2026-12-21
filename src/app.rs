@@ -89,7 +89,7 @@ fn visuals() -> egui::Visuals {
 impl CalculatorApp {
     pub fn new(ctx: &egui::Context, session: Session, started: Instant, typo: Typography) -> Self {
         ctx.set_visuals(visuals());
-        ctx.set_fonts(crate::fonts::definitions());
+        ctx.set_fonts(crate::fonts::for_locale(crate::i18n::Locale::En));
         {
             use egui::TextStyle::*;
             ctx.style_mut(|style| {

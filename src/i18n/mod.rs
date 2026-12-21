@@ -228,3 +228,20 @@ mod tests {
         }
     }
 }
+
+#[test]
+fn export_font_inventory() {
+    use std::io::Write;
+    let Some(path) = std::env::var_os("ACALC_GLYPHS") else {
+        return;
+    };
+    let mut out = std::fs::File::create_new(path).unwrap();
+    for locale in Locale::ALL {
+        writeln!(out, "{}\tautonym\t{}", locale.code(), locale.name()).unwrap();
+    }
+    for &(code, catalog) in CATALOGS {
+        for (key, text) in catalog.messages() {
+            writeln!(out, "{code}\t{key}\t{}", text.replace('\n', " ")).unwrap();
+        }
+    }
+}

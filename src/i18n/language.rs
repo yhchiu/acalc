@@ -21,6 +21,16 @@ impl Locale {
         }
     }
 
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::En => "English",
+            Self::ZhTw => "繁體中文",
+            Self::ZhCn => "简体中文",
+            Self::Ja => "日本語",
+            Self::Ko => "한국어",
+        }
+    }
+
     fn detect(raw: &str) -> Option<Self> {
         let tag = normalize(raw);
         let mut parts = tag.split('-');

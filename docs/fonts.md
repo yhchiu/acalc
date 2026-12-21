@@ -21,3 +21,18 @@ cargo test --locked --offline --bin acalc fonts:: -- --nocapture
 ```
 
 The tests check actual glyph IDs for ASCII and UI symbols. Ubuntu falls back to JetBrains for combining macrons and arrows. Both families use the icon font for the submenu arrow. Noto supplies symbols such as the heavy check mark. Only JetBrains Mono NL digits, A–F, spaces and numeric punctuation are assumed to have equal width.
+
+## Rebuild regional UI subsets
+
+The four acalc UI faces derive from the regional Regular OTF files of [Noto Sans CJK 2.004](https://github.com/notofonts/noto-cjk/releases/tag/Sans2.004). The [maintenance script](../scripts/subset-fonts.py) pins the source paths, SHA-256 checksums and FontTools version. The [copyright and SIL OFL 1.1 notice](../fonts/NotoSansCJK-LICENSE.txt) ships in Help → About Calculator → Font licenses. Subsets use new family and PostScript names and retain the font license. Normal builds only use committed files.
+
+Install Python 3.13 and FontTools 4.59.1 in a virtual environment. From the repository root run the following commands with a cache directory outside the checkout. The first run fetches missing originals. Subsequent runs work offline with the cache and Cargo dependencies available.
+
+```sh
+python3 scripts/subset-fonts.py "$CACHE_DIR"
+python3 scripts/subset-fonts.py "$CACHE_DIR" --check
+sha256sum fonts/acalc-*.otf
+cargo test --locked --offline --bin acalc fonts::
+```
+
+The script uses the Rust test inventory, NFC checks and a fixed timestamp from the originals. It drops layout features and hinting and excludes characters already covered by Ubuntu and JetBrains. It compares outlines for 骨 and 返 with each original. Together they distinguish all four regions. Both main families search only the active regional face before the symbol fonts. Each language name selects its own named family. Reuse avoids adding a second set of faces and duplicating glyphs. Four name-only samples including the two reference characters totaled 12,724 bytes. egui parses registered faces at startup, including the four regional faces, and populates the atlas on demand.
