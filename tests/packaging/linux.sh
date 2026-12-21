@@ -7,12 +7,15 @@ work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
 tar -xzf dist/acalc-linux-x86_64-glibc227.tar.gz -C "$work" acalc
 
+python3 tests/packaging/fonts.py "$work/acalc"
+
 check_install() {
     cmp "$work/acalc" "$1/usr/bin/acalc"
     cmp packaging/acalc.desktop "$1/usr/share/applications/acalc.desktop"
     cmp assets/acalc.png "$1/usr/share/icons/hicolor/256x256/apps/acalc.png"
     ACALC_TEST_BINARY="$1/usr/bin/acalc" ./scripts/with-linux-display.sh x11 \
-        cargo test --locked --test gui default_renderer_shows_the_window_without_user_input -- --ignored
+        cargo test --locked --test gui -- --ignored --test-threads=1 \
+            default_renderer_shows_the_window_without_user_input release_languages
 }
 
 check_removal() {

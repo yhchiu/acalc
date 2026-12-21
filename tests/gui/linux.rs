@@ -230,20 +230,45 @@ impl Window {
         }
     }
 
-    pub fn calculate(&self) {
+    pub fn start_sum(&self) {
         // Both displays are fresh. Never accept a stale result.
         assert_ne!(self.clipboard().as_deref(), Some("42"));
         match *self {
             Self::X11(id) => {
                 run("xdotool", &["windowfocus", &id.to_string()]);
-                run(
-                    "xdotool",
-                    &["key", "--delay", "80", "1", "2", "plus", "3", "0", "equal"],
-                );
+                run("xdotool", &["key", "--delay", "80", "1", "2", "plus"]);
             }
             Self::Wayland(pid) => {
                 assert_eq!(sway_window(&sway_tree(), pid).unwrap()["focused"], true);
-                run("wtype", &["-d", "80", "12+30="]);
+                run("wtype", &["-d", "80", "12+"]);
+            }
+        }
+    }
+
+    pub fn finish_sum(&self) {
+        match self {
+            Self::X11(_) => run("xdotool", &["key", "--delay", "80", "3", "0", "equal"]),
+            Self::Wayland(_) => run("wtype", &["-d", "80", "30="]),
+        };
+    }
+
+    pub fn tab_and_enter(&self, counts: [usize; 3]) {
+        for tabs in counts {
+            let mut keys = vec!["Tab"; tabs];
+            keys.push("Return");
+            match self {
+                Self::X11(_) => {
+                    let mut args = vec!["key", "--delay", "100"];
+                    args.extend(keys);
+                    run("xdotool", &args);
+                }
+                Self::Wayland(_) => {
+                    let mut args = vec!["-d", "100"];
+                    for key in keys {
+                        args.extend(["-k", key]);
+                    }
+                    run("wtype", &args);
+                }
             }
         }
     }

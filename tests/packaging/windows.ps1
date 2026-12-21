@@ -25,6 +25,8 @@ foreach ($pass in 1, 2) {
 $env:ACALC_TEST_BINARY = "$dir\acalc.exe"
 cargo test --locked --test gui default_renderer_shows_the_window_without_user_input
 if ($LASTEXITCODE) { throw 'Installed application failed to start' }
+cargo test --locked --test gui release_languages -- --ignored --test-threads=1
+if ($LASTEXITCODE) { throw 'Installed application failed to load all languages' }
 $process = Start-Process "$dir\Uninstall.exe" -ArgumentList '/S' -Wait -PassThru
 if ($process.ExitCode -or (Test-Path $dir) -or (Test-Path $link) -or (Test-Path $key)) {
     throw 'Incomplete uninstall'

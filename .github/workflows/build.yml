@@ -33,6 +33,11 @@ jobs:
         env:
           ACALC_SCREENSHOTS: target/gui-screenshots
         run: cargo test --locked
+      - name: Compile the independent catalog used to rebuild fonts
+        if: runner.os == 'Linux'
+        run: |
+          python3 scripts/subset-fonts.py --inventory target/inventory.tsv
+          test -s target/inventory.tsv
       - name: Save Windows startup failure
         if: failure() && runner.os == 'Windows'
         uses: actions/upload-artifact@v7
@@ -121,6 +126,7 @@ jobs:
         run: ./scripts/build-windows.sh
       - name: Package and check release assets
         run: |
+          python3 tests/packaging/fonts.py dist/acalc-windows-x86_64.exe
           ./scripts/package-windows.sh
           ./scripts/package-linux.sh
           ./tests/packaging/release.sh
@@ -173,7 +179,7 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends \
-            rpm xvfb xauth xdotool xclip libxkbcommon-x11-0 \
+            rpm xvfb xauth xdotool xclip libxkbcommon-x11-0 libgl1-mesa-dri libglx-mesa0 \
             sway grim wtype wl-clipboard libwayland-cursor0
           tar -xzf dist/acalc-linux-x86_64-glibc227.tar.gz -C dist acalc
       - name: Compile GUI tests
@@ -183,6 +189,7 @@ jobs:
         timeout-minutes: 3
         shell: pwsh
         run: |
+          $env:ACALC_TEST_SYSTEM_LANGUAGE = 'en'
           $env:ACALC_TEST_BINARY = (Resolve-Path dist/acalc-windows-x86_64.exe).Path
           cargo test --locked --test gui -- --include-ignored --test-threads=1
       - name: Test the packaged Linux executable
@@ -192,6 +199,16 @@ jobs:
           export ACALC_TEST_BINARY="$PWD/dist/acalc"
           ./scripts/with-linux-display.sh "${{ matrix.desktop }}" \
             cargo test --locked --test gui -- --include-ignored --test-threads=1
+      - name: Exercise language changes on Mesa OpenGL
+        if: matrix.desktop == 'x11'
+        timeout-minutes: 3
+        run: |
+          export ACALC_TEST_BINARY="$PWD/dist/acalc" ACALC_TEST_RENDERER=opengl
+          export LIBGL_ALWAYS_SOFTWARE=1 ACALC_TRACE_STARTUP=1
+          set -o pipefail
+          ./scripts/with-linux-display.sh x11 cargo test --locked --test gui release_switch \
+            -- --ignored --nocapture 2>&1 | tee target/renderer.log
+          grep -q 'ACALC_RENDERER=opengl' target/renderer.log
       - name: Check XSettings and a constrained desktop
         if: matrix.desktop == 'x11'
         timeout-minutes: 3

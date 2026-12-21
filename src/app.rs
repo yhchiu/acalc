@@ -187,6 +187,7 @@ impl CalculatorApp {
         }
         self.first_frame = false;
         if std::env::var_os("ACALC_TRACE_STARTUP").is_some() {
+            eprintln!("ACALC_LANGUAGE={}", self.locale.code());
             eprintln!(
                 "ACALC_FIRST_FRAME_MS={:.3}",
                 self.started.elapsed().as_secs_f64() * 1000.0

@@ -7,6 +7,8 @@ mod desktop;
 #[path = "windows.rs"]
 mod desktop;
 mod frame;
+#[cfg(target_os = "linux")]
+mod metrics;
 
 use std::fs;
 use std::path::PathBuf;
@@ -15,7 +17,12 @@ use std::time::{Duration, Instant};
 
 use image::RgbImage;
 
-struct App(Child);
+struct App {
+    child: Child,
+    step: String,
+    language: String,
+    painted_at: Instant,
+}
 
 fn save(name: &str, image: &RgbImage) {
     if let Some(dir) = std::env::var_os("ACALC_SCREENSHOTS") {
@@ -30,32 +37,42 @@ impl Drop for App {
         if std::thread::panicking() && std::env::var_os("ACALC_SCREENSHOTS").is_some() {
             // Collect evidence before cleanup without masking the original failure.
             let _ = std::panic::catch_unwind(|| {
-                if let Some(image) = desktop::failure_image(self.0.id()) {
+                if let Some(image) = desktop::failure_image(self.child.id()) {
                     let thread = std::thread::current();
                     let case = thread.name().unwrap_or("gui").replace("::", "-");
-                    save(&format!("failure-{case}"), &image);
+                    let step = self.step.replace(|c: char| !c.is_ascii_alphanumeric(), "-");
+                    save(&format!("failure-{case}-{}-{step}", self.language), &image);
                 }
             });
         }
         // Reap only the child we started, including on a failed assertion.
-        if !matches!(self.0.try_wait(), Ok(Some(_))) {
-            let _ = self.0.kill();
-            let _ = self.0.wait();
+        if !matches!(self.child.try_wait(), Ok(Some(_))) {
+            let _ = self.child.kill();
+            let _ = self.child.wait();
         }
     }
 }
 
 impl App {
-    fn until<T>(&mut self, step: &str, seconds: u64, mut check: impl FnMut() -> Option<T>) -> T {
-        let deadline = Instant::now() + Duration::from_secs(seconds);
+    fn until<T>(&mut self, step: &str, seconds: u64, check: impl FnMut() -> Option<T>) -> T {
+        self.before(step, Instant::now() + Duration::from_secs(seconds), check)
+    }
+
+    fn before<T>(
+        &mut self,
+        step: &str,
+        deadline: Instant,
+        mut check: impl FnMut() -> Option<T>,
+    ) -> T {
+        self.step = step.into();
         loop {
-            if let Some(status) = self.0.try_wait().unwrap() {
+            if let Some(status) = self.child.try_wait().unwrap() {
                 panic!("Calculator exited with {status} while waiting for {step}");
             }
             let result = check();
             if Instant::now() >= deadline {
-                let status = self.0.try_wait().unwrap();
-                panic!("Timed out after {seconds}s waiting for {step}, process status {status:?} (None means running)");
+                let status = self.child.try_wait().unwrap();
+                panic!("Timed out waiting for {step} ({}), process status {status:?} (None means running)",self.language);
             }
             if let Some(value) = result {
                 return value;
@@ -70,10 +87,11 @@ impl App {
     }
 
     fn close(mut self, window: &desktop::Window) {
+        self.step = "close".into();
         window.close();
         let deadline = Instant::now() + Duration::from_secs(5);
         loop {
-            if let Some(status) = self.0.try_wait().unwrap() {
+            if let Some(status) = self.child.try_wait().unwrap() {
                 assert!(status.success(), "Calculator exited with {status}");
                 return;
             }
@@ -112,15 +130,20 @@ fn executable() -> std::ffi::OsString {
 }
 
 fn launch(profile: &Profile) -> (App, desktop::Window) {
-    launch_as(
-        profile,
-        "C",
-        if cfg!(windows) {
-            None
-        } else {
-            Some("Calculator")
-        },
-    )
+    let expected = if cfg!(windows) {
+        std::env::var("ACALC_TEST_SYSTEM_LANGUAGE")
+            .ok()
+            .map(|code| {
+                TITLES
+                    .into_iter()
+                    .find(|(tag, _)| *tag == code)
+                    .expect("unknown test language")
+                    .1
+            })
+    } else {
+        Some("Calculator")
+    };
+    launch_as(profile, "C", expected)
 }
 
 const TITLES: [(&str, &str); 5] = [
@@ -144,22 +167,36 @@ fn launch_as(profile: &Profile, locale: &str, expected: Option<&str>) -> (App, d
             ""
         },
     );
-    let mut app = App(cmd
-        .env_remove("ACALC_RENDERER")
-        .env(
-            if cfg!(windows) {
-                "APPDATA"
-            } else {
-                "XDG_CONFIG_HOME"
-            },
-            &profile.0,
-        )
-        .spawn()
-        .unwrap_or_else(|err| panic!("Cannot launch {exe:?}: {err}")));
-    let pid = app.0.id();
-    let window = app.until("a visible window owned by the child", 10, || {
+    cmd.env_remove("ACALC_RENDERER");
+    if let Some(renderer) = std::env::var_os("ACALC_TEST_RENDERER") {
+        cmd.env("ACALC_RENDERER", renderer);
+    }
+    let deadline = Instant::now() + Duration::from_secs(10);
+    let mut app = App {
+        child: cmd
+            .env(
+                if cfg!(windows) {
+                    "APPDATA"
+                } else {
+                    "XDG_CONFIG_HOME"
+                },
+                &profile.0,
+            )
+            .spawn()
+            .unwrap_or_else(|err| panic!("Cannot launch {exe:?}: {err}")),
+        step: "start".into(),
+        painted_at: deadline,
+        language: TITLES
+            .iter()
+            .find(|(_, title)| Some(*title) == expected)
+            .map_or("auto", |(code, _)| code)
+            .to_string(),
+    };
+    let pid = app.child.id();
+    let window = app.before("a visible window owned by the child", deadline, || {
         desktop::find(pid)
     });
+    app.step = "native-title".into();
     let title = window.title().expect("missing native title");
     if let Some(expected) = expected {
         assert_eq!(title, expected);
@@ -169,6 +206,11 @@ fn launch_as(profile: &Profile, locale: &str, expected: Option<&str>) -> (App, d
             "unexpected title {title}"
         );
     }
+    app.painted_at = app.before("a painted keypad within ten seconds", deadline, || {
+        let image = window.capture()?;
+        let captured = Instant::now();
+        keypad(&image).then_some(captured)
+    });
     (app, window)
 }
 
@@ -181,6 +223,7 @@ fn default_renderer_shows_the_window_without_user_input() {
     let profile = Profile::new("startup");
     let (app, window) = launch(&profile);
     app.close(&window);
+    assert!(!profile.0.join("acalc/appearance.ini").exists());
 }
 
 #[test]
@@ -195,7 +238,12 @@ fn release_gui_smoke() {
     let initial = app.until("the standard keypad", 5, || window.capture().filter(keypad));
     save("standard", &initial);
 
-    window.calculate();
+    window.start_sum();
+    check_answer_and_programmer(app, &window, initial);
+}
+
+fn check_answer_and_programmer(mut app: App, window: &desktop::Window, initial: RgbImage) {
+    window.finish_sum();
     window.copy();
     app.until("Ctrl+C to copy 42", 5, || {
         (window.clipboard().as_deref() == Some("42")).then_some(())
@@ -231,7 +279,7 @@ fn release_gui_smoke() {
         })
     });
     save("binary", &binary);
-    app.close(&window);
+    app.close(window);
 }
 
 // Reserve the same edge and title-bar allowances as the application, with
@@ -261,7 +309,8 @@ fn release_appearance_survives_restart() {
     let limited = near_screen_limit(&enlarged, screen);
     if std::env::var_os("ACALC_TEST_SMALL_SCREEN").is_some() {
         assert!(limited);
-        window.calculate();
+        window.start_sum();
+        window.finish_sum();
         window.copy();
         app.until("42 with temporary zoom", 5, || {
             (window.clipboard().as_deref() == Some("42")).then_some(())
@@ -286,7 +335,13 @@ fn release_appearance_survives_restart() {
     save("reset-zoom", &reset);
     app.close(&window);
     let contents = fs::read_to_string(path).unwrap();
-    for setting in ["font=monospace", "keys=150", "result=150", "zoom=100"] {
+    for setting in [
+        "font=monospace",
+        "keys=150",
+        "result=150",
+        "zoom=100",
+        "language=auto",
+    ] {
         assert!(
             contents.lines().any(|line| line == setting),
             "Missing {setting}"
@@ -331,7 +386,8 @@ fn release_picks_up_desktop_sizes_only_on_restart() {
     write(12, 12);
     let (app, window, small) = start();
     write(12, 18);
-    window.calculate();
+    window.start_sum();
+    window.finish_sum();
     assert_eq!(small.dimensions(), window.capture().unwrap().dimensions());
     app.close(&window);
     let (app, window, menu) = start();
@@ -345,38 +401,82 @@ fn release_picks_up_desktop_sizes_only_on_restart() {
     assert!(!profile.0.join("acalc/appearance.ini").exists());
 }
 
-/// Opt in on an isolated X11 desktop. Report time to capture the first
-/// frame that passes the keypad check, excluding the check itself.
-#[cfg(target_os = "linux")]
 #[test]
-#[ignore = "requires Xvfb and a packaged release"]
-fn release_metrics() {
-    if std::env::var_os("ACALC_MEASURE").is_none() {
-        return;
-    }
-    assert!(
-        std::env::var_os("ACALC_TEST_BINARY").is_some(),
-        "Set ACALC_TEST_BINARY to the packaged release"
-    );
-    let profile = Profile::new("metrics");
-    for sample in 0..=7 {
-        let start = Instant::now();
-        let (mut app, window) = launch(&profile);
-        let elapsed = app.until("painted keypad", 5, || {
-            let image = window.capture()?;
-            let elapsed = start.elapsed();
-            keypad(&image).then_some(elapsed)
-        });
-        std::thread::sleep(Duration::from_secs(1));
-        let status = fs::read_to_string(format!("/proc/{}/status", app.0.id())).unwrap();
-        let rss = status
-            .lines()
-            .find(|line| line.starts_with("VmRSS:"))
-            .unwrap();
-        eprintln!(
-            "sample={sample} ms={:.2} {rss}",
-            elapsed.as_secs_f64() * 1000.
-        );
+#[ignore = "requires a packaged release and isolated desktop"]
+fn release_languages() {
+    assert!(std::env::var_os("ACALC_TEST_BINARY").is_some());
+    let profile = Profile::new("languages");
+    let dir = profile.0.join("acalc");
+    fs::create_dir(&dir).unwrap();
+    let path = dir.join("appearance.ini");
+    for (code, title) in TITLES {
+        let prefs = format!("language={code}\n");
+        fs::write(&path, &prefs).unwrap();
+        let (mut app, window) = launch_as(&profile, "C", Some(title));
+        let image = app.until("localized keypad", 5, || window.capture().filter(keypad));
+        save(&format!("startup-{code}"), &image);
         app.close(&window);
+        assert_eq!(fs::read_to_string(&path).unwrap(), prefs);
     }
+    #[cfg(target_os = "linux")]
+    {
+        fs::remove_file(&path).unwrap();
+        for (system, (_, title)) in [
+            "C",
+            "zh_HK.UTF-8",
+            "zh_SG.UTF-8",
+            "ja_JP.UTF-8",
+            "ko_KR.UTF-8",
+        ]
+        .into_iter()
+        .zip(TITLES)
+        {
+            let (app, window) = launch_as(&profile, system, Some(title));
+            app.close(&window);
+            assert!(!path.exists());
+        }
+    }
+}
+
+#[test]
+#[ignore = "requires a packaged release and isolated desktop"]
+fn release_switch_during_calculation() {
+    assert!(std::env::var_os("ACALC_TEST_BINARY").is_some());
+    let profile = Profile::new("switch");
+    let dir = profile.0.join("acalc");
+    fs::create_dir(&dir).unwrap();
+    let path = dir.join("appearance.ini");
+    fs::write(&path, "zoom=125\nlanguage=en\n").unwrap();
+    let (mut app, window) = launch_as(&profile, "C", Some("Calculator"));
+    app.step = "pending-sum".into();
+    window.start_sum();
+    app.step = "choose-ja".into();
+    // Reach View, its fifth item, then move three rows down from English.
+    // A constrained desktop adds a tab stop for the vertical scrollbar.
+    let scroll = usize::from(std::env::var_os("ACALC_TEST_SMALL_SCREEN").is_some());
+    window.tab_and_enter([1, 5 + scroll, 3]);
+    app.language = "ja".into();
+    let image = app.until("Japanese keypad and title", 5, || {
+        if window.title().as_deref() != Some("電卓") {
+            return None;
+        }
+        window.capture().filter(keypad)
+    });
+    save("switch-ja", &image);
+    let saved = fs::read_to_string(&path).unwrap();
+    assert!(saved.contains("zoom=125\nlanguage=ja"));
+    let constrained = near_screen_limit(&image, window.screen());
+    window.reset_zoom();
+    let initial = app.until("reset keeping Japanese", 5, || {
+        fs::read_to_string(&path)
+            .ok()?
+            .contains("zoom=100\nlanguage=ja")
+            .then_some(())?;
+        window.capture().filter(|new| {
+            (constrained || (new.width() * 5).abs_diff(image.width() * 4) <= 10) && keypad(new)
+        })
+    });
+    check_answer_and_programmer(app, &window, initial);
+    let (app, window) = launch_as(&profile, "C", Some("電卓"));
+    app.close(&window);
 }

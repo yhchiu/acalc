@@ -10,11 +10,6 @@ import tempfile
 import unicodedata
 import urllib.request
 
-import fontTools
-from fontTools import subset
-from fontTools.pens.recordingPen import RecordingPen
-from fontTools.ttLib import TTFont
-
 BASE = "https://raw.githubusercontent.com/notofonts/noto-cjk/Sans2.004/Sans/OTF"
 SOURCES = {
     "zh-TW": ("TraditionalChinese", "tc", "dce08bd4fd91aa8aa76ed8fea4b694c2dfb8550f67871e326843212ddbeb88b4"),
@@ -44,6 +39,8 @@ def source(directory, code):
 
 
 def outlines(font):
+    from fontTools.pens.recordingPen import RecordingPen
+
     glyphs = font.getGlyphSet()
     for char in "骨返":
         pen = RecordingPen()
@@ -52,6 +49,9 @@ def outlines(font):
 
 
 def build(path, code, chars, destination):
+    from fontTools import subset
+    from fontTools.ttLib import TTFont
+
     font = TTFont(path, recalcTimestamp=False)
     reference = list(outlines(font))
     options = subset.Options()
@@ -82,23 +82,12 @@ def build(path, code, chars, destination):
     return reference
 
 
-def main():
-    parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("sources", type=Path, help="cache outside the repository")
-    parser.add_argument("--check", action="store_true", help="compare without writing subsets")
-    args = parser.parse_args()
-    if fontTools.version != "4.59.1":
-        parser.error("install fonttools==4.59.1")
-    args.sources.mkdir(parents=True, exist_ok=True)
-    base = set()
-    for face in ["Ubuntu-Regular.ttf", "JetBrainsMonoNL-Regular.ttf"]:
-        base.update(map(chr, TTFont(FONTS / face).getBestCmap()))
+def export_inventory(inventory):
     with tempfile.TemporaryDirectory() as tmp:
-        inventory = Path(tmp) / "inventory"
         # Compile only the catalog tests against the library. The desktop
         # binary embeds the files this command must be able to recreate.
         compiled = subprocess.run(["cargo", "build", "--locked", "--lib", "--message-format=json"],
-                               check=True, stdout=subprocess.PIPE, text=True)
+                                  check=True, stdout=subprocess.PIPE, text=True)
         artifacts = [Path(path) for line in compiled.stdout.splitlines()
                      for path in json.loads(line).get("filenames", [])]
         library = next(path for path in artifacts if path.name == "libacalc.rlib")
@@ -109,6 +98,33 @@ def main():
                         "-o", runner], check=True)
         subprocess.run([runner, "export_font_inventory"], check=True,
                        env=dict(os.environ, ACALC_GLYPHS=str(inventory)))
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("sources", type=Path, nargs="?", help="cache outside the repository")
+    parser.add_argument("--inventory", type=Path, help="only export the catalog to this TSV file")
+    parser.add_argument("--check", action="store_true", help="compare without writing subsets")
+    args = parser.parse_args()
+    if args.inventory:
+        if args.sources or args.check:
+            parser.error("--inventory takes no other options")
+        export_inventory(args.inventory)
+        return
+    if not args.sources:
+        parser.error("expected a source cache directory")
+    import fontTools
+    from fontTools.ttLib import TTFont
+
+    if fontTools.version != "4.59.1":
+        parser.error("install fonttools==4.59.1")
+    args.sources.mkdir(parents=True, exist_ok=True)
+    base = set()
+    for face in ["Ubuntu-Regular.ttf", "JetBrainsMonoNL-Regular.ttf"]:
+        base.update(map(chr, TTFont(FONTS / face).getBestCmap()))
+    with tempfile.TemporaryDirectory() as tmp:
+        inventory = Path(tmp) / "inventory"
+        export_inventory(inventory)
         needed = {code: set("骨返") for code in SOURCES}
         for line in inventory.read_text(encoding="utf-8").splitlines():
             code, key, text = line.split("\t", 2)

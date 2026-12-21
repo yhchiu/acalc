@@ -12,7 +12,8 @@ use windows_sys::Win32::Graphics::Gdi::{
 };
 use windows_sys::Win32::UI::Input::KeyboardAndMouse::{
     SendInput, INPUT, INPUT_0, INPUT_KEYBOARD, KEYBDINPUT, KEYEVENTF_KEYUP, VK_0, VK_1, VK_2, VK_3,
-    VK_ADD, VK_C, VK_CONTROL, VK_F12, VK_F8, VK_F9, VK_HOME, VK_MENU, VK_OEM_PLUS,
+    VK_ADD, VK_C, VK_CONTROL, VK_F12, VK_F8, VK_F9, VK_HOME, VK_MENU, VK_OEM_PLUS, VK_RETURN,
+    VK_TAB,
 };
 use windows_sys::Win32::UI::WindowsAndMessaging::{
     FindWindowExW, GetClientRect, GetForegroundWindow, GetSystemMetrics, GetWindowTextW,
@@ -237,10 +238,25 @@ impl Window {
         self.press(&[VK_CONTROL, VK_0]);
     }
 
-    pub fn calculate(&self) {
+    pub fn start_sum(&self) {
         arboard::Clipboard::new().unwrap().clear().unwrap();
+        for key in [VK_1, VK_2, VK_ADD] {
+            self.press(&[key]);
+        }
+    }
+
+    pub fn tab_and_enter(&self, counts: [usize; 3]) {
+        for tabs in counts {
+            for _ in 0..tabs {
+                self.press(&[VK_TAB]);
+            }
+            self.press(&[VK_RETURN]);
+        }
+    }
+
+    pub fn finish_sum(&self) {
         // On the runner's US layout VK_OEM_PLUS without Shift produces '='.
-        for key in [VK_1, VK_2, VK_ADD, VK_3, VK_0, VK_OEM_PLUS] {
+        for key in [VK_3, VK_0, VK_OEM_PLUS] {
             self.press(&[key]);
         }
     }
