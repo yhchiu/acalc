@@ -698,3 +698,82 @@ fn no_config_directory_still_applies_the_selected_language() {
         app.text.appearance.failed,
     );
 }
+
+#[test]
+fn menu_keys_do_not_also_clear_evaluate_or_flip_bits() {
+    use egui::Key;
+    for key in [Key::Escape, Key::Enter, Key::Space] {
+        let ctx = egui::Context::default();
+        let mut app = localized(&ctx, Typography::initial(Appearance::default()), Locale::En);
+        if key == Key::Space {
+            app.session.set_mode(Mode::Programmer);
+        } else {
+            app.session.paste("12");
+            app.session.apply(Command::Add);
+        }
+        let press = |app: &mut CalculatorApp, key| {
+            let keys = [true, false].map(|pressed| egui::Event::Key {
+                key,
+                physical_key: None,
+                pressed,
+                repeat: false,
+                modifiers: egui::Modifiers::NONE,
+            });
+            frame(&ctx, app, true, Vec::from(keys))
+        };
+        let activate = |app: &mut CalculatorApp, label, key| {
+            frame(&ctx, app, true, vec![]);
+            let mut out = frame(&ctx, app, true, vec![]);
+            for _ in 0..12 {
+                let pos = label_rect(&out, label).center();
+                if ctx
+                    .memory(|m| m.focused())
+                    .and_then(|id| ctx.read_response(id))
+                    .is_some_and(|r| {
+                        r.sense.click
+                            && r.rect.height() < 40.
+                            && r.rect.contains(pos)
+                            && (label == "View" || r.layer_id.order == egui::Order::Foreground)
+                    })
+                {
+                    press(app, key);
+                    return;
+                }
+                out = press(app, Key::Tab);
+            }
+            panic!("cannot reach {label} with Tab");
+        };
+        if key == Key::Escape {
+            for label in ["View", "Language"] {
+                let out = frame(&ctx, &mut app, true, vec![]);
+                click_at(&ctx, &mut app, true, label_rect(&out, label).center());
+            }
+            press(&mut app, key);
+        } else {
+            activate(&mut app, "View", key);
+            activate(&mut app, "Language", key);
+            activate(&mut app, "日本語", key);
+        }
+        frame(&ctx, &mut app, true, vec![]);
+        assert!(!app.choosing_language);
+        assert_eq!(
+            app.locale,
+            if key == Key::Escape {
+                Locale::En
+            } else {
+                Locale::Ja
+            }
+        );
+        if key == Key::Space {
+            assert_eq!(app.session.display(), "0");
+            press(&mut app, Key::Space);
+            assert_ne!(app.session.display(), "0");
+        } else {
+            app.session.paste("30");
+            press(&mut app, Key::Enter);
+            assert_eq!(app.session.display(), "42", "{key:?}");
+            press(&mut app, Key::Escape);
+            assert_eq!(app.session.display(), "0");
+        }
+    }
+}

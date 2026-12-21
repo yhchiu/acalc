@@ -41,7 +41,9 @@ pub struct CalculatorApp {
     language: Language,
     locale: Locale,
     pending_locale: Option<Locale>,
+    menu_active: bool,
     choosing_language: bool,
+    focus_language: bool,
     preferred: fn() -> Vec<String>,
     path: Option<std::path::PathBuf>,
     save_failed: bool,
@@ -142,7 +144,9 @@ impl CalculatorApp {
             language,
             locale,
             pending_locale: None,
+            menu_active: false,
             choosing_language: false,
+            focus_language: false,
             preferred: crate::i18n::system::preferred,
             path: crate::appearance::config_path(),
             save_failed: false,
@@ -235,6 +239,13 @@ impl CalculatorApp {
                         key_mods = Some(mods);
                         let id = key_id(*key);
                         let Some(id) = id else { continue };
+                        // egui uses these keys to dismiss the menu or activate
+                        // the focused item. Do not also modify the calculation.
+                        if self.menu_active
+                            && matches!(id, KeyId::Escape | KeyId::Space | KeyId::Enter)
+                        {
+                            continue;
+                        }
                         if *repeat && !matches!(id, KeyId::Backspace | KeyId::Enter) {
                             continue;
                         }
@@ -414,10 +425,12 @@ impl CalculatorApp {
             }
             let first = if compact { m.combined } else { m.view };
             let mut view_open = false;
-            egui::menu::menu_custom_button(ui, egui::Button::new(first), |ui| {
+            let view = egui::menu::menu_custom_button(ui, egui::Button::new(first), |ui| {
                 view_open = true;
                 if self.choosing_language {
-                    self.popup(ui, Self::language_menu);
+                    self.popup(ui, |app, ui| {
+                        ui.push_id("languages", |ui| app.language_menu(ui));
+                    });
                     return;
                 }
                 self.popup(ui, |app, ui| {
@@ -430,17 +443,20 @@ impl CalculatorApp {
                     }
                 });
             });
+            let mut focused = view.response.has_focus();
             if !view_open {
                 self.choosing_language = false;
             }
             if !compact {
-                egui::menu::menu_custom_button(ui, egui::Button::new(m.edit), |ui| {
+                let edit = egui::menu::menu_custom_button(ui, egui::Button::new(m.edit), |ui| {
                     self.popup(ui, Self::edit_menu)
                 });
-                egui::menu::menu_custom_button(ui, egui::Button::new(m.help), |ui| {
+                let help = egui::menu::menu_custom_button(ui, egui::Button::new(m.help), |ui| {
                     self.popup(ui, Self::help_menu)
                 });
+                focused |= edit.response.has_focus() || help.response.has_focus();
             }
+            self.menu_active = focused || egui::menu::BarState::load(ui.ctx(), ui.id()).is_some();
         });
     }
 
@@ -479,7 +495,11 @@ impl CalculatorApp {
                     crate::fonts::name_family(l),
                 )),
             };
-            if ui.radio(choice == self.language, label).clicked() {
+            let radio = ui.radio(choice == self.language, label);
+            if choice == self.language && std::mem::take(&mut self.focus_language) {
+                radio.request_focus();
+            }
+            if radio.clicked() {
                 self.choosing_language = false;
                 ui.close_menu();
                 self.choose_language(ui.ctx(), choice);
@@ -502,7 +522,9 @@ impl CalculatorApp {
             }
         }
         ui.separator();
-        if ui.button(m.language).clicked() {
+        let language = ui.button(m.language);
+        if language.clicked() {
+            self.focus_language = language.has_focus();
             self.choosing_language = true;
             ui.ctx().request_repaint();
         }
