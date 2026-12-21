@@ -124,9 +124,72 @@ fn mode_layout_matrix() {
                         }
                     }
                 }
+                app.session.set_mode(Mode::Standard);
+                for panel in [
+                    Panel::History,
+                    Panel::Units,
+                    Panel::Date,
+                    Panel::Mortgage,
+                    Panel::Lease,
+                    Panel::Mpg,
+                    Panel::LitersPer100,
+                ] {
+                    app.session.apply(Command::SetPanel(panel));
+                    for min in [true, false] {
+                        let out = frame(&ctx, &mut app, min, vec![]);
+                        let heading = match panel {
+                            Panel::History => app.text.panel.empty,
+                            Panel::Units => app.text.panel.unit_to,
+                            Panel::Date => app.text.panel.date_to,
+                            _ => app.text.panel.solve,
+                        };
+                        expect(&out, heading);
+                        if let Some(sheet) = app.session.sheet() {
+                            for &field in sheet.kind.fields() {
+                                target_position(
+                                    &out,
+                                    app.text.panel.solve,
+                                    (app.text.field)(field),
+                                );
+                            }
+                        }
+                    }
+                }
             }
         }
     }
+}
+
+fn target_position(out: &egui::FullOutput, solve: &str, label: &str) -> egui::Pos2 {
+    let (t, clip) = labels(out)
+        .skip_while(|(t, _)| t.galley.text() != solve)
+        .find(|(t, _)| t.galley.text() == label)
+        .unwrap_or_else(|| panic!("missing {label}"));
+    let bounds = Rect::from_min_size(t.pos, t.galley.size());
+    assert!(
+        clip.expand(1.).contains_rect(bounds),
+        "{label} {bounds:?} {clip:?}"
+    );
+    bounds.center()
+}
+
+fn click_target(ctx: &egui::Context, app: &mut CalculatorApp, min: bool, label: &str) {
+    let out = frame(ctx, app, min, vec![]);
+    let pos = target_position(&out, app.text.panel.solve, label);
+    frame(ctx, app, min, vec![egui::Event::PointerMoved(pos)]);
+    let button = |pressed| egui::Event::PointerButton {
+        pos,
+        button: egui::PointerButton::Primary,
+        pressed,
+        modifiers: egui::Modifiers::NONE,
+    };
+    frame(
+        ctx,
+        app,
+        min,
+        vec![egui::Event::PointerMoved(pos), button(true)],
+    );
+    frame(ctx, app, min, vec![button(false)]);
 }
 
 #[test]
@@ -167,7 +230,18 @@ fn all_panels_dialogs_and_errors() {
                                 total_days: 366,
                             }),
                         ),
-                        _ => expect(&out, text.panel.solve),
+                        _ => {
+                            expect(&out, text.panel.solve);
+                            let fields = app.session.sheet().unwrap().kind.fields();
+                            for (index, &field) in fields.iter().enumerate() {
+                                click_target(&ctx, &mut app, min, (text.field)(field));
+                                assert_eq!(
+                                    app.session.sheet().unwrap().unknown,
+                                    index,
+                                    "{locale:?} {panel:?} {min} {field:?}"
+                                );
+                            }
+                        }
                     }
                 }
             }

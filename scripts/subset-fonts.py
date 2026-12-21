@@ -2,6 +2,7 @@
 """Rebuild embedded regional faces using the same inventory as the UI tests."""
 import argparse
 import hashlib
+import json
 import os
 from pathlib import Path
 import subprocess
@@ -94,8 +95,20 @@ def main():
         base.update(map(chr, TTFont(FONTS / face).getBestCmap()))
     with tempfile.TemporaryDirectory() as tmp:
         inventory = Path(tmp) / "inventory"
-        subprocess.run(["cargo", "test", "--locked", "--bin", "acalc", "export_font_inventory"],
-                       check=True, env=dict(os.environ, ACALC_GLYPHS=str(inventory)))
+        # Compile only the catalog tests against the library. The desktop
+        # binary embeds the files this command must be able to recreate.
+        compiled = subprocess.run(["cargo", "build", "--locked", "--lib", "--message-format=json"],
+                               check=True, stdout=subprocess.PIPE, text=True)
+        artifacts = [Path(path) for line in compiled.stdout.splitlines()
+                     for path in json.loads(line).get("filenames", [])]
+        library = next(path for path in artifacts if path.name == "libacalc.rlib")
+        search = [f"-Ldependency={d}" for d in sorted({p.parent for p in artifacts})]
+        runner = Path(tmp) / ("inventory.exe" if os.name == "nt" else "inventory-test")
+        subprocess.run(["rustc", "--edition=2021", "--test", "src/i18n/mod.rs",
+                        "--extern", f"acalc={library}", *search,
+                        "-o", runner], check=True)
+        subprocess.run([runner, "export_font_inventory"], check=True,
+                       env=dict(os.environ, ACALC_GLYPHS=str(inventory)))
         needed = {code: set("骨返") for code in SOURCES}
         for line in inventory.read_text(encoding="utf-8").splitlines():
             code, key, text = line.split("\t", 2)
