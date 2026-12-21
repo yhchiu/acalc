@@ -8,6 +8,7 @@ use acalc::engine::{
 };
 
 mod en;
+mod ja;
 mod zh_cn;
 mod zh_tw;
 
@@ -20,7 +21,8 @@ impl Locale {
             Self::En => &en::TEXT,
             Self::ZhTw => &zh_tw::TEXT,
             Self::ZhCn => &zh_cn::TEXT,
-            Self::Ja | Self::Ko => &en::TEXT,
+            Self::Ja => &ja::TEXT,
+            Self::Ko => &en::TEXT,
         }
     }
 }
@@ -64,6 +66,7 @@ catalog! {
 #[cfg(test)]
 pub const CATALOGS: &[(&str, &Catalog)] = &[
     ("en", &en::TEXT),
+    ("ja", &ja::TEXT),
     ("zh-CN", &zh_cn::TEXT),
     ("zh-TW", &zh_tw::TEXT),
 ];
@@ -296,5 +299,27 @@ fn chinese_units_keep_their_region_and_conversion() {
                 .map(|m| &m.0)
                 .collect::<Vec<_>>()
         );
+    }
+}
+
+#[test]
+fn japanese_calendar_and_count() {
+    let text = Locale::Ja.text();
+    for months in [0, 1, 3, -3] {
+        let total_days = i64::from(months) * 30;
+        let span = DateSpan {
+            years: 0,
+            months,
+            days: 0,
+            total_days,
+        };
+        assert_eq!(
+            (text.span)(span),
+            format!("0 年 {months} か月 0 日（合計 {total_days} 日）")
+        );
+    }
+    assert_eq!((text.count)(1), "データ（1 件）");
+    for (key, text) in text.messages() {
+        assert!(!text.contains(['\u{3099}', '\u{309a}']), "ja {key}");
     }
 }
