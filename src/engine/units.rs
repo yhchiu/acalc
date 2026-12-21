@@ -67,8 +67,88 @@ enum Scale {
     Kelvin,
 }
 
+#[derive(Clone, Copy, Debug, Hash, PartialEq, Eq)]
+pub enum UnitId {
+    Degrees,
+    Radians,
+    Grads,
+    Millimeters,
+    Centimeters,
+    Meters,
+    Kilometers,
+    Inches,
+    Feet,
+    Yards,
+    Miles,
+    NauticalMiles,
+    SquareCentimeters,
+    SquareMeters,
+    Hectares,
+    SquareKilometers,
+    SquareInches,
+    SquareFeet,
+    Acres,
+    SquareMiles,
+    Joules,
+    Kilojoules,
+    ThermalCalories,
+    FoodCalories,
+    BritishThermalUnits,
+    KilowattHours,
+    Watts,
+    Kilowatts,
+    Horsepower,
+    Pascals,
+    Kilopascals,
+    Bars,
+    Atmospheres,
+    PoundsPerSquareInch,
+    MillimetersOfMercury,
+    Celsius,
+    Fahrenheit,
+    Kelvin,
+    Microseconds,
+    Milliseconds,
+    Seconds,
+    Minutes,
+    Hours,
+    Days,
+    Weeks,
+    Years,
+    CentimetersPerSecond,
+    MetersPerSecond,
+    FeetPerSecond,
+    KilometersPerHour,
+    MilesPerHour,
+    Knots,
+    Mach,
+    Milliliters,
+    Liters,
+    CubicCentimeters,
+    CubicMeters,
+    CubicInches,
+    CubicFeet,
+    GallonsUs,
+    GallonsUk,
+    FluidOuncesUs,
+    FluidOuncesUk,
+    Milligrams,
+    Grams,
+    Kilograms,
+    Carats,
+    Ounces,
+    Pounds,
+    Stone,
+    ShortTons,
+    LongTons,
+    TroyOunces,
+    Centigrams,
+    Dekagrams,
+}
+
 #[derive(Clone, Copy, Debug)]
 pub struct Unit {
+    pub id: UnitId,
     pub category: Category,
     pub name: &'static str,
     scale: Scale,
@@ -141,16 +221,19 @@ fn out_of_base(base: &CalcNum, unit: &Unit) -> Result<CalcNum, CalcError> {
 const ANGLE: [Unit; 3] = [
     Unit {
         category: Category::Angle,
+        id: UnitId::Degrees,
         name: "Degrees",
         scale: Scale::Mul("1"),
     },
     Unit {
         category: Category::Angle,
+        id: UnitId::Radians,
         name: "Radians",
         scale: Scale::Radian,
     },
     Unit {
         category: Category::Angle,
+        id: UnitId::Grads,
         name: "Grads",
         scale: Scale::Mul("0.9"),
     },
@@ -159,46 +242,55 @@ const ANGLE: [Unit; 3] = [
 const LENGTH: [Unit; 9] = [
     Unit {
         category: Category::Length,
+        id: UnitId::Millimeters,
         name: "Millimeters",
         scale: Scale::Mul("0.001"),
     },
     Unit {
         category: Category::Length,
+        id: UnitId::Centimeters,
         name: "Centimeters",
         scale: Scale::Mul("0.01"),
     },
     Unit {
         category: Category::Length,
+        id: UnitId::Meters,
         name: "Meters",
         scale: Scale::Mul("1"),
     },
     Unit {
         category: Category::Length,
+        id: UnitId::Kilometers,
         name: "Kilometers",
         scale: Scale::Mul("1000"),
     },
     Unit {
         category: Category::Length,
+        id: UnitId::Inches,
         name: "Inches",
         scale: Scale::Mul("0.0254"),
     },
     Unit {
         category: Category::Length,
+        id: UnitId::Feet,
         name: "Feet",
         scale: Scale::Mul("0.3048"),
     },
     Unit {
         category: Category::Length,
+        id: UnitId::Yards,
         name: "Yards",
         scale: Scale::Mul("0.9144"),
     },
     Unit {
         category: Category::Length,
+        id: UnitId::Miles,
         name: "Miles",
         scale: Scale::Mul("1609.344"),
     },
     Unit {
         category: Category::Length,
+        id: UnitId::NauticalMiles,
         name: "Nautical miles",
         scale: Scale::Mul("1852"),
     },
@@ -207,41 +299,49 @@ const LENGTH: [Unit; 9] = [
 const AREA: [Unit; 8] = [
     Unit {
         category: Category::Area,
+        id: UnitId::SquareCentimeters,
         name: "Square centimeters",
         scale: Scale::Mul("0.0001"),
     },
     Unit {
         category: Category::Area,
+        id: UnitId::SquareMeters,
         name: "Square meters",
         scale: Scale::Mul("1"),
     },
     Unit {
         category: Category::Area,
+        id: UnitId::Hectares,
         name: "Hectares",
         scale: Scale::Mul("10000"),
     },
     Unit {
         category: Category::Area,
+        id: UnitId::SquareKilometers,
         name: "Square kilometers",
         scale: Scale::Mul("1000000"),
     },
     Unit {
         category: Category::Area,
+        id: UnitId::SquareInches,
         name: "Square inches",
         scale: Scale::Mul("0.00064516"),
     },
     Unit {
         category: Category::Area,
+        id: UnitId::SquareFeet,
         name: "Square feet",
         scale: Scale::Mul("0.09290304"),
     },
     Unit {
         category: Category::Area,
+        id: UnitId::Acres,
         name: "Acres",
         scale: Scale::Mul("4046.8564224"),
     },
     Unit {
         category: Category::Area,
+        id: UnitId::SquareMiles,
         name: "Square miles",
         scale: Scale::Mul("2589988.110336"),
     },
@@ -250,31 +350,37 @@ const AREA: [Unit; 8] = [
 const ENERGY: [Unit; 6] = [
     Unit {
         category: Category::Energy,
+        id: UnitId::Joules,
         name: "Joules",
         scale: Scale::Mul("1"),
     },
     Unit {
         category: Category::Energy,
+        id: UnitId::Kilojoules,
         name: "Kilojoules",
         scale: Scale::Mul("1000"),
     },
     Unit {
         category: Category::Energy,
+        id: UnitId::ThermalCalories,
         name: "Thermal calories",
         scale: Scale::Mul("4.184"),
     },
     Unit {
         category: Category::Energy,
+        id: UnitId::FoodCalories,
         name: "Food calories",
         scale: Scale::Mul("4184"),
     },
     Unit {
         category: Category::Energy,
+        id: UnitId::BritishThermalUnits,
         name: "British thermal units",
         scale: Scale::Mul("1055.05585262"),
     },
     Unit {
         category: Category::Energy,
+        id: UnitId::KilowattHours,
         name: "Kilowatt-hours",
         scale: Scale::Mul("3600000"),
     },
@@ -283,16 +389,19 @@ const ENERGY: [Unit; 6] = [
 const POWER: [Unit; 3] = [
     Unit {
         category: Category::Power,
+        id: UnitId::Watts,
         name: "Watts",
         scale: Scale::Mul("1"),
     },
     Unit {
         category: Category::Power,
+        id: UnitId::Kilowatts,
         name: "Kilowatts",
         scale: Scale::Mul("1000"),
     },
     Unit {
         category: Category::Power,
+        id: UnitId::Horsepower,
         name: "Horsepower",
         scale: Scale::Mul("745.69987158227022"),
     },
@@ -301,31 +410,37 @@ const POWER: [Unit; 3] = [
 const PRESSURE: [Unit; 6] = [
     Unit {
         category: Category::Pressure,
+        id: UnitId::Pascals,
         name: "Pascals",
         scale: Scale::Mul("1"),
     },
     Unit {
         category: Category::Pressure,
+        id: UnitId::Kilopascals,
         name: "Kilopascals",
         scale: Scale::Mul("1000"),
     },
     Unit {
         category: Category::Pressure,
+        id: UnitId::Bars,
         name: "Bars",
         scale: Scale::Mul("100000"),
     },
     Unit {
         category: Category::Pressure,
+        id: UnitId::Atmospheres,
         name: "Atmospheres",
         scale: Scale::Mul("101325"),
     },
     Unit {
         category: Category::Pressure,
+        id: UnitId::PoundsPerSquareInch,
         name: "Pounds per square inch",
         scale: Scale::Mul("6894.757293168361"),
     },
     Unit {
         category: Category::Pressure,
+        id: UnitId::MillimetersOfMercury,
         name: "Millimeters of mercury",
         scale: Scale::Mul("133.322387415"),
     },
@@ -334,16 +449,19 @@ const PRESSURE: [Unit; 6] = [
 const TEMPERATURE: [Unit; 3] = [
     Unit {
         category: Category::Temperature,
+        id: UnitId::Celsius,
         name: "Celsius",
         scale: Scale::Celsius,
     },
     Unit {
         category: Category::Temperature,
+        id: UnitId::Fahrenheit,
         name: "Fahrenheit",
         scale: Scale::Fahrenheit,
     },
     Unit {
         category: Category::Temperature,
+        id: UnitId::Kelvin,
         name: "Kelvin",
         scale: Scale::Kelvin,
     },
@@ -352,41 +470,49 @@ const TEMPERATURE: [Unit; 3] = [
 const TIME: [Unit; 8] = [
     Unit {
         category: Category::Time,
+        id: UnitId::Microseconds,
         name: "Microseconds",
         scale: Scale::Mul("0.000001"),
     },
     Unit {
         category: Category::Time,
+        id: UnitId::Milliseconds,
         name: "Milliseconds",
         scale: Scale::Mul("0.001"),
     },
     Unit {
         category: Category::Time,
+        id: UnitId::Seconds,
         name: "Seconds",
         scale: Scale::Mul("1"),
     },
     Unit {
         category: Category::Time,
+        id: UnitId::Minutes,
         name: "Minutes",
         scale: Scale::Mul("60"),
     },
     Unit {
         category: Category::Time,
+        id: UnitId::Hours,
         name: "Hours",
         scale: Scale::Mul("3600"),
     },
     Unit {
         category: Category::Time,
+        id: UnitId::Days,
         name: "Days",
         scale: Scale::Mul("86400"),
     },
     Unit {
         category: Category::Time,
+        id: UnitId::Weeks,
         name: "Weeks",
         scale: Scale::Mul("604800"),
     },
     Unit {
         category: Category::Time,
+        id: UnitId::Years,
         name: "Years",
         scale: Scale::Mul("31536000"),
     },
@@ -395,36 +521,43 @@ const TIME: [Unit; 8] = [
 const VELOCITY: [Unit; 7] = [
     Unit {
         category: Category::Velocity,
+        id: UnitId::CentimetersPerSecond,
         name: "Centimeters per second",
         scale: Scale::Mul("0.01"),
     },
     Unit {
         category: Category::Velocity,
+        id: UnitId::MetersPerSecond,
         name: "Meters per second",
         scale: Scale::Mul("1"),
     },
     Unit {
         category: Category::Velocity,
+        id: UnitId::FeetPerSecond,
         name: "Feet per second",
         scale: Scale::Mul("0.3048"),
     },
     Unit {
         category: Category::Velocity,
+        id: UnitId::KilometersPerHour,
         name: "Kilometers per hour",
         scale: Scale::Ratio(5, 18),
     },
     Unit {
         category: Category::Velocity,
+        id: UnitId::MilesPerHour,
         name: "Miles per hour",
         scale: Scale::Ratio(1609344, 3600000),
     },
     Unit {
         category: Category::Velocity,
+        id: UnitId::Knots,
         name: "Knots",
         scale: Scale::Ratio(1852, 3600),
     },
     Unit {
         category: Category::Velocity,
+        id: UnitId::Mach,
         name: "Mach",
         scale: Scale::Mul("340.29"),
     },
@@ -433,51 +566,61 @@ const VELOCITY: [Unit; 7] = [
 const VOLUME: [Unit; 10] = [
     Unit {
         category: Category::Volume,
+        id: UnitId::Milliliters,
         name: "Milliliters",
         scale: Scale::Mul("0.001"),
     },
     Unit {
         category: Category::Volume,
+        id: UnitId::Liters,
         name: "Liters",
         scale: Scale::Mul("1"),
     },
     Unit {
         category: Category::Volume,
+        id: UnitId::CubicCentimeters,
         name: "Cubic centimeters",
         scale: Scale::Mul("0.001"),
     },
     Unit {
         category: Category::Volume,
+        id: UnitId::CubicMeters,
         name: "Cubic meters",
         scale: Scale::Mul("1000"),
     },
     Unit {
         category: Category::Volume,
+        id: UnitId::CubicInches,
         name: "Cubic inches",
         scale: Scale::Mul("0.016387064"),
     },
     Unit {
         category: Category::Volume,
+        id: UnitId::CubicFeet,
         name: "Cubic feet",
         scale: Scale::Mul("28.316846592"),
     },
     Unit {
         category: Category::Volume,
+        id: UnitId::GallonsUs,
         name: "Gallons (US)",
         scale: Scale::Mul("3.785411784"),
     },
     Unit {
         category: Category::Volume,
+        id: UnitId::GallonsUk,
         name: "Gallons (UK)",
         scale: Scale::Mul("4.54609"),
     },
     Unit {
         category: Category::Volume,
+        id: UnitId::FluidOuncesUs,
         name: "Fluid ounces (US)",
         scale: Scale::Ratio(3785411784, 128000000000),
     },
     Unit {
         category: Category::Volume,
+        id: UnitId::FluidOuncesUk,
         name: "Fluid ounces (UK)",
         scale: Scale::Ratio(454609, 16000000),
     },
@@ -486,61 +629,73 @@ const VOLUME: [Unit; 10] = [
 const WEIGHT: [Unit; 12] = [
     Unit {
         category: Category::Weight,
+        id: UnitId::Milligrams,
         name: "Milligrams",
         scale: Scale::Mul("0.001"),
     },
     Unit {
         category: Category::Weight,
+        id: UnitId::Grams,
         name: "Grams",
         scale: Scale::Mul("1"),
     },
     Unit {
         category: Category::Weight,
+        id: UnitId::Kilograms,
         name: "Kilograms",
         scale: Scale::Mul("1000"),
     },
     Unit {
         category: Category::Weight,
+        id: UnitId::Carats,
         name: "Carats",
         scale: Scale::Mul("0.2"),
     },
     Unit {
         category: Category::Weight,
+        id: UnitId::Ounces,
         name: "Ounces",
         scale: Scale::Mul("28.349523125"),
     },
     Unit {
         category: Category::Weight,
+        id: UnitId::Pounds,
         name: "Pounds",
         scale: Scale::Mul("453.59237"),
     },
     Unit {
         category: Category::Weight,
+        id: UnitId::Stone,
         name: "Stone",
         scale: Scale::Mul("6350.29318"),
     },
     Unit {
         category: Category::Weight,
+        id: UnitId::ShortTons,
         name: "Short tons",
         scale: Scale::Mul("907184.74"),
     },
     Unit {
         category: Category::Weight,
+        id: UnitId::LongTons,
         name: "Long tons",
         scale: Scale::Mul("1016046.9088"),
     },
     Unit {
         category: Category::Weight,
+        id: UnitId::TroyOunces,
         name: "Troy ounces",
         scale: Scale::Mul("31.1034768"),
     },
     Unit {
         category: Category::Weight,
+        id: UnitId::Centigrams,
         name: "Centigrams",
         scale: Scale::Mul("0.01"),
     },
     Unit {
         category: Category::Weight,
+        id: UnitId::Dekagrams,
         name: "Dekagrams",
         scale: Scale::Mul("10"),
     },
@@ -558,6 +713,30 @@ mod tests {
         let from = find_unit(category, from).unwrap();
         let to = find_unit(category, to).unwrap();
         convert(&n(value), from, to).unwrap()
+    }
+
+    #[test]
+    fn stable_units_and_english_lookup() {
+        let mut ids = std::collections::HashSet::new();
+        assert_eq!(Category::all().len(), 11);
+        for &category in Category::all() {
+            for unit in units(category) {
+                assert_eq!(unit.category, category);
+                assert!(ids.insert(unit.id));
+                assert_eq!(find_unit(category, unit.name).unwrap().id, unit.id);
+            }
+        }
+        assert_eq!(ids.len(), 75);
+        assert_eq!(units(Category::Length)[2].id, UnitId::Meters);
+        assert_eq!(units(Category::Length)[4].id, UnitId::Inches);
+        assert_eq!(
+            conv(Category::Volume, "128", "Fluid ounces (US)", "Gallons (US)"),
+            n("1")
+        );
+        assert_eq!(
+            conv(Category::Volume, "160", "Fluid ounces (UK)", "Gallons (UK)"),
+            n("1")
+        );
     }
 
     #[test]

@@ -47,20 +47,34 @@ impl UnitForm {
     }
 
     pub fn recompute(&mut self) {
+        self.recompute_value();
+    }
+
+    pub fn recompute_value(&mut self) -> Option<Result<CalcNum, CalcError>> {
         let list = units::units(self.category);
         let (Some(from), Some(to)) = (list.get(self.from_index), list.get(self.to_index)) else {
             self.output.clear();
-            return;
+            return None;
         };
-        let Ok(value) = CalcNum::parse(&self.input) else {
-            self.output = CalcError::InvalidInput.message().to_string();
-            return;
-        };
-        self.output = match units::convert(&value, from, to) {
-            Ok(v) => format_std(&v),
-            Err(e) => e.message().to_string(),
-        };
+        let value = CalcNum::parse(&self.input)
+            .map_err(|_| CalcError::InvalidInput)
+            .and_then(|v| units::convert(&v, from, to));
+        self.output = english_number(&value);
+        Some(value)
     }
+}
+
+fn english_number(value: &Result<CalcNum, CalcError>) -> String {
+    value
+        .as_ref()
+        .map(format_std)
+        .unwrap_or_else(|e| e.to_string())
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct DateResults {
+    pub difference: Result<DateSpan, CalcError>,
+    pub shifted: Result<CivilDate, CalcError>,
 }
 
 #[derive(Clone, Debug)]
@@ -96,26 +110,38 @@ impl DateForm {
     }
 
     pub fn recompute(&mut self) {
+        self.recompute_dates();
+    }
+
+    pub fn recompute_dates(&mut self) -> DateResults {
         let from = parse_date(&self.from_year, &self.from_month, &self.from_day);
         let to = parse_date(&self.to_year, &self.to_month, &self.to_day);
-        self.difference = match (from, to) {
-            (Ok(from), Ok(to)) => match dates::difference(from, to) {
-                Ok(span) => format_span(span),
-                Err(e) => e.message().to_string(),
-            },
-            _ => CalcError::InvalidInput.message().to_string(),
-        };
-        let years = parse_i32(&self.add_years).unwrap_or(0);
-        let months = parse_i32(&self.add_months).unwrap_or(0);
-        let days = parse_i32(&self.add_days).unwrap_or(0);
-        self.shifted = match from {
-            Ok(from) => match dates::shift(from, years, months, days) {
-                Ok(date) => format_date(date),
-                Err(e) => e.message().to_string(),
-            },
-            Err(e) => e.message().to_string(),
-        };
+        let difference = from.and_then(|f| dates::difference(f, to?));
+        self.difference = difference
+            .map(format_span)
+            .unwrap_or_else(|e| e.to_string());
+        let shifted = from.and_then(|date| {
+            dates::shift(
+                date,
+                parse_i32(&self.add_years).unwrap_or(0),
+                parse_i32(&self.add_months).unwrap_or(0),
+                parse_i32(&self.add_days).unwrap_or(0),
+            )
+        });
+        self.shifted = shifted.map(format_date).unwrap_or_else(|e| e.to_string());
+        DateResults {
+            difference,
+            shifted,
+        }
     }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum SheetField {
+    Mortgage(MortgageField),
+    Lease(LeaseField),
+    Mpg(FuelField),
+    LitersPer100(FuelField),
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -126,27 +152,44 @@ pub enum SheetKind {
     LitersPer100,
 }
 
-impl SheetKind {
-    pub fn labels(self) -> &'static [&'static str] {
-        match self {
-            Self::Mortgage => &[
-                "Purchase price",
-                "Down payment",
-                "Term (years)",
-                "Interest (%)",
-                "Monthly payment",
-            ],
-            Self::Lease => &[
-                "Lease value",
-                "Residual value",
-                "Term (months)",
-                "Interest (%)",
-                "Monthly payment",
-            ],
-            Self::Mpg => &["Distance (miles)", "Fuel (gallons)", "Economy (mpg)"],
-            Self::LitersPer100 => &["Distance (km)", "Fuel (liters)", "Economy (L/100 km)"],
+// Keep the solver order and the legacy labels in a single declaration.
+macro_rules! sheets {
+    ($($kind:ident: $field:ident { $($id:ident => $label:literal),+ }),+ $(,)?) => {
+        impl SheetKind {
+            pub fn fields(self) -> &'static [SheetField] {
+                match self { $(Self::$kind => &[$(SheetField::$kind($field::$id)),+]),+ }
+            }
+            pub fn labels(self) -> &'static [&'static str] {
+                match self { $(Self::$kind => &[$($label),+]),+ }
+            }
         }
-    }
+    };
+}
+sheets! {
+    Mortgage: MortgageField {
+        Price => "Purchase price",
+        Down => "Down payment",
+        Years => "Term (years)",
+        Rate => "Interest (%)",
+        Payment => "Monthly payment"
+    },
+    Lease: LeaseField {
+        Value => "Lease value",
+        Residual => "Residual value",
+        Term => "Term (months)",
+        Rate => "Interest (%)",
+        Payment => "Monthly payment"
+    },
+    Mpg: FuelField {
+        Distance => "Distance (miles)",
+        Fuel => "Fuel (gallons)",
+        Economy => "Economy (mpg)"
+    },
+    LitersPer100: FuelField {
+        Distance => "Distance (km)",
+        Fuel => "Fuel (liters)",
+        Economy => "Economy (L/100 km)"
+    },
 }
 
 #[derive(Clone, Debug)]
@@ -159,7 +202,7 @@ pub struct SheetForm {
 
 impl SheetForm {
     fn new(kind: SheetKind) -> Self {
-        let n = kind.labels().len();
+        let n = kind.fields().len();
         Self {
             kind,
             unknown: n - 1,
@@ -169,6 +212,21 @@ impl SheetForm {
     }
 
     pub fn recompute(&mut self) {
+        let _ = self.recompute_value();
+    }
+
+    pub fn recompute_value(&mut self) -> Result<CalcNum, CalcError> {
+        let value = self.solve();
+        self.result = english_number(&value);
+        value
+    }
+
+    fn solve(&self) -> Result<CalcNum, CalcError> {
+        let fields = self.kind.fields();
+        if fields.len() != self.values.len() {
+            return Err(CalcError::InvalidInput);
+        }
+        let unknown = *fields.get(self.unknown).ok_or(CalcError::InvalidInput)?;
         let parsed: Vec<CalcNum> = self
             .values
             .iter()
@@ -180,8 +238,8 @@ impl SheetForm {
                 }
             })
             .collect();
-        let outcome = match self.kind {
-            SheetKind::Mortgage => mortgage_solve(
+        match unknown {
+            SheetField::Mortgage(field) => mortgage_solve(
                 &MortgageInput {
                     price: parsed[0].clone(),
                     down: parsed[1].clone(),
@@ -189,15 +247,9 @@ impl SheetForm {
                     rate_percent: parsed[3].clone(),
                     payment: parsed[4].clone(),
                 },
-                match self.unknown {
-                    0 => MortgageField::Price,
-                    1 => MortgageField::Down,
-                    2 => MortgageField::Years,
-                    3 => MortgageField::Rate,
-                    _ => MortgageField::Payment,
-                },
+                field,
             ),
-            SheetKind::Lease => lease_solve(
+            SheetField::Lease(field) => lease_solve(
                 &LeaseInput {
                     value: parsed[0].clone(),
                     residual: parsed[1].clone(),
@@ -205,41 +257,41 @@ impl SheetForm {
                     rate_percent: parsed[3].clone(),
                     payment: parsed[4].clone(),
                 },
-                match self.unknown {
-                    0 => LeaseField::Value,
-                    1 => LeaseField::Residual,
-                    2 => LeaseField::Term,
-                    3 => LeaseField::Rate,
-                    _ => LeaseField::Payment,
-                },
+                field,
             ),
-            SheetKind::Mpg => mpg_solve(
-                &parsed[0],
-                &parsed[1],
-                &parsed[2],
-                match self.unknown {
-                    0 => FuelField::Distance,
-                    1 => FuelField::Fuel,
-                    _ => FuelField::Economy,
-                },
-            ),
-            SheetKind::LitersPer100 => liters_per_100_solve(
-                &parsed[0],
-                &parsed[1],
-                &parsed[2],
-                match self.unknown {
-                    0 => FuelField::Distance,
-                    1 => FuelField::Fuel,
-                    _ => FuelField::Economy,
-                },
-            ),
-        };
-        self.result = match outcome {
-            Ok(v) => format_std(&v),
-            Err(e) => e.message().to_string(),
-        };
+            SheetField::Mpg(field) => mpg_solve(&parsed[0], &parsed[1], &parsed[2], field),
+            SheetField::LitersPer100(field) => {
+                liters_per_100_solve(&parsed[0], &parsed[1], &parsed[2], field)
+            }
+        }
     }
 }
+
+// The original forms remain constructible with their public string fields.
+// Invalidate the typed cache only when a caller borrows a legacy mutable form.
+struct Cached<F, R> {
+    form: F,
+    result: Option<R>,
+}
+
+impl<F, R> Cached<F, R> {
+    fn new(mut form: F, compute: fn(&mut F) -> R) -> Self {
+        let result = Some(compute(&mut form));
+        Self { form, result }
+    }
+
+    fn edit(&mut self) -> &mut F {
+        self.result = None;
+        &mut self.form
+    }
+
+    fn parts(&mut self, compute: fn(&mut F) -> R) -> (&mut F, &mut R) {
+        let result = self.result.get_or_insert_with(|| compute(&mut self.form));
+        (&mut self.form, result)
+    }
+}
+
+pub type Conversion = Option<Result<CalcNum, CalcError>>;
 
 pub struct Session {
     mode: Mode,
@@ -252,9 +304,9 @@ pub struct Session {
     scientific: Option<ScientificCalc>,
     programmer: Option<ProgrammerCalc>,
     statistics: Option<StatisticsCalc>,
-    units: Option<UnitForm>,
-    dates: Option<DateForm>,
-    sheet: Option<SheetForm>,
+    units: Option<Cached<UnitForm, Conversion>>,
+    dates: Option<Cached<DateForm, DateResults>>,
+    sheet: Option<Cached<SheetForm, Result<CalcNum, CalcError>>>,
 }
 
 impl Default for Session {
@@ -315,27 +367,41 @@ impl Session {
     }
 
     pub fn unit_form(&self) -> Option<&UnitForm> {
-        self.units.as_ref()
+        self.units.as_ref().map(|s| &s.form)
     }
 
     pub fn unit_form_mut(&mut self) -> Option<&mut UnitForm> {
-        self.units.as_mut()
+        self.units.as_mut().map(Cached::edit)
+    }
+
+    pub fn unit_form_with_result(&mut self) -> Option<(&mut UnitForm, &mut Conversion)> {
+        Some(self.units.as_mut()?.parts(UnitForm::recompute_value))
     }
 
     pub fn date_form(&self) -> Option<&DateForm> {
-        self.dates.as_ref()
+        self.dates.as_ref().map(|s| &s.form)
     }
 
     pub fn date_form_mut(&mut self) -> Option<&mut DateForm> {
-        self.dates.as_mut()
+        self.dates.as_mut().map(Cached::edit)
+    }
+
+    pub fn date_form_with_result(&mut self) -> Option<(&mut DateForm, &mut DateResults)> {
+        Some(self.dates.as_mut()?.parts(DateForm::recompute_dates))
     }
 
     pub fn sheet(&self) -> Option<&SheetForm> {
-        self.sheet.as_ref()
+        self.sheet.as_ref().map(|s| &s.form)
     }
 
     pub fn sheet_mut(&mut self) -> Option<&mut SheetForm> {
-        self.sheet.as_mut()
+        self.sheet.as_mut().map(Cached::edit)
+    }
+
+    pub fn sheet_with_result(
+        &mut self,
+    ) -> Option<(&mut SheetForm, &mut Result<CalcNum, CalcError>)> {
+        Some(self.sheet.as_mut()?.parts(SheetForm::recompute_value))
     }
 
     pub fn memory_active(&self) -> bool {
@@ -595,16 +661,12 @@ impl Session {
         match panel {
             Panel::Units => {
                 if self.units.is_none() {
-                    let mut form = UnitForm::new();
-                    form.recompute();
-                    self.units = Some(form);
+                    self.units = Some(Cached::new(UnitForm::new(), UnitForm::recompute_value));
                 }
             }
             Panel::Date => {
                 if self.dates.is_none() {
-                    let mut form = DateForm::new();
-                    form.recompute();
-                    self.dates = Some(form);
+                    self.dates = Some(Cached::new(DateForm::new(), DateForm::recompute_dates));
                 }
             }
             Panel::Mortgage => self.ensure_sheet(SheetKind::Mortgage),
@@ -616,11 +678,12 @@ impl Session {
     }
 
     fn ensure_sheet(&mut self, kind: SheetKind) {
-        let replace = self.sheet.as_ref().map(|s| s.kind) != Some(kind);
+        let replace = self.sheet().map(|s| s.kind) != Some(kind);
         if replace {
-            let mut form = SheetForm::new(kind);
-            form.recompute();
-            self.sheet = Some(form);
+            self.sheet = Some(Cached::new(
+                SheetForm::new(kind),
+                SheetForm::recompute_value,
+            ));
         }
     }
 
@@ -1356,6 +1419,102 @@ mod tests {
         );
         assert_eq!(session.display(), "2");
         assert_eq!(session.history().len(), 1);
+    }
+
+    #[test]
+    fn typed_forms_preserve_legacy_outputs() {
+        let mut form = UnitForm::new();
+        assert_eq!(form.recompute_value(), Some(Ok(CalcNum::zero())));
+        form.input = "abc".into();
+        assert_eq!(form.recompute_value(), Some(Err(CalcError::InvalidInput)));
+        assert_eq!(form.output, "Invalid input");
+        form.from_index = usize::MAX;
+        assert!(form.recompute_value().is_none() && form.output.is_empty());
+        let mut d = DateForm::new();
+        assert_eq!(d.recompute_dates().difference.unwrap().total_days, 366);
+        assert_eq!(d.difference, "1 years, 0 months, 0 days (366 total days)");
+        d.add_days = "59".into();
+        assert_eq!(d.recompute_dates().shifted.unwrap().day, 29);
+        assert_eq!(d.shifted, "2020-02-29");
+        std::mem::swap(&mut d.from_year, &mut d.to_year);
+        assert_eq!(d.recompute_dates().difference.unwrap().total_days, -366);
+        d.from_month = "13".into();
+        assert!(d.recompute_dates().difference.is_err());
+        assert!(d.recompute_dates().shifted.is_err());
+    }
+
+    #[test]
+    fn each_worksheet_target_round_trips() {
+        for (kind, values) in [
+            (
+                SheetKind::Mortgage,
+                &["160000", "10000", "30", "6", "0"][..],
+            ),
+            (SheetKind::Lease, &["30000", "15000", "36", "4", "0"]),
+            (SheetKind::Mpg, &["300", "10", "30"]),
+            (SheetKind::LitersPer100, &["200", "16", "8"]),
+        ] {
+            let mut s = SheetForm::new(kind);
+            assert_eq!(kind.fields().len(), kind.labels().len());
+            s.values = values.iter().map(|x| x.to_string()).collect();
+            let payment = s.recompute_value().unwrap();
+            assert_eq!(s.result, format_std(&payment));
+            s.values[s.unknown] = s.result.clone();
+            for i in 0..s.values.len() {
+                s.unknown = i;
+                let v = s.recompute_value().unwrap();
+                assert_eq!(s.result, format_std(&v));
+                let input = |idx: usize| CalcNum::parse(&s.values[idx]).unwrap();
+                let expected = match kind {
+                    SheetKind::Mortgage => mortgage_solve(
+                        &MortgageInput {
+                            price: input(0),
+                            down: input(1),
+                            years: input(2),
+                            rate_percent: input(3),
+                            payment: input(4),
+                        },
+                        [
+                            MortgageField::Price,
+                            MortgageField::Down,
+                            MortgageField::Years,
+                            MortgageField::Rate,
+                            MortgageField::Payment,
+                        ][i],
+                    ),
+                    SheetKind::Lease => lease_solve(
+                        &LeaseInput {
+                            value: input(0),
+                            residual: input(1),
+                            term_months: input(2),
+                            rate_percent: input(3),
+                            payment: input(4),
+                        },
+                        [
+                            LeaseField::Value,
+                            LeaseField::Residual,
+                            LeaseField::Term,
+                            LeaseField::Rate,
+                            LeaseField::Payment,
+                        ][i],
+                    ),
+                    SheetKind::Mpg | SheetKind::LitersPer100 => {
+                        let solve = if kind == SheetKind::Mpg {
+                            mpg_solve
+                        } else {
+                            liters_per_100_solve
+                        };
+                        solve(
+                            &input(0),
+                            &input(1),
+                            &input(2),
+                            [FuelField::Distance, FuelField::Fuel, FuelField::Economy][i],
+                        )
+                    }
+                };
+                assert_eq!(Ok(v), expected, "{kind:?} {i}");
+            }
+        }
     }
 
     #[test]

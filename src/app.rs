@@ -966,9 +966,10 @@ impl CalculatorApp {
     fn units_panel(&mut self, ui: &mut egui::Ui) {
         panel_title(ui, "Unit conversion");
         let (output, focused) = {
-            let Some(form) = self.session.unit_form_mut() else {
+            let Some((form, cached)) = self.session.unit_form_with_result() else {
                 return;
             };
+            let previous = (form.category, form.from_index, form.to_index);
             let mut category = form.category;
             ComboBox::from_id_salt("unit-category")
                 .selected_text(category.label())
@@ -992,7 +993,9 @@ impl CalculatorApp {
             ui.label("Value");
             let value_edit = ui.add(TextEdit::singleline(&mut form.input).desired_width(240.0));
             let focused = value_edit.has_focus();
-            form.recompute();
+            if value_edit.changed() || previous != (form.category, from_index, to_index) {
+                *cached = form.recompute_value();
+            }
             (form.output.clone(), focused)
         };
         self.editing_panel |= focused;
@@ -1003,7 +1006,7 @@ impl CalculatorApp {
         panel_title(ui, "Date calculation");
         let mut focused = false;
         let shifted = {
-            let Some(form) = self.session.date_form_mut() else {
+            let Some((form, cached)) = self.session.date_form_with_result() else {
                 return;
             };
             let mut changed = false;
@@ -1022,7 +1025,7 @@ impl CalculatorApp {
             changed |= to_changed;
             focused |= to_focus;
             if changed {
-                form.recompute();
+                *cached = form.recompute_dates();
             }
             ui.label(&form.difference);
             ui.separator();
@@ -1037,7 +1040,7 @@ impl CalculatorApp {
                 focused |= years_focus || months_focus || days_focus;
             });
             if changed {
-                form.recompute();
+                *cached = form.recompute_dates();
             }
             form.shifted.clone()
         };
@@ -1056,7 +1059,7 @@ impl CalculatorApp {
         panel_title(ui, title);
         let mut focused = false;
         {
-            let Some(form) = self.session.sheet_mut() else {
+            let Some((form, cached)) = self.session.sheet_with_result() else {
                 return;
             };
             let labels: Vec<&str> = form.kind.labels().to_vec();
@@ -1065,8 +1068,8 @@ impl CalculatorApp {
             for (i, label) in labels.iter().enumerate() {
                 ui.radio_value(&mut unknown, i, *label);
             }
+            let mut changed = form.unknown != unknown;
             form.unknown = unknown;
-            let mut changed = false;
             for (i, label) in labels.iter().enumerate() {
                 ui.label(*label);
                 if i == unknown {
@@ -1078,8 +1081,9 @@ impl CalculatorApp {
                     focused |= edit.has_focus();
                 }
             }
-            if changed || ui.button("Calculate").clicked() {
-                form.recompute();
+            if ui.button("Calculate").clicked() || changed {
+                *cached = form.recompute_value();
+                ui.ctx().request_repaint();
             }
             ui.label(format!("Result: {}", form.result));
         }
@@ -1637,6 +1641,41 @@ mod data_tests {
             },
             |ctx| app.show(ctx),
         )
+    }
+
+    #[test]
+    fn idle_panels_do_not_recompute_or_rewrite_edits() {
+        let ctx = egui::Context::default();
+        let typo = Typography::initial(Appearance::default());
+        let mut app = CalculatorApp::new(&ctx, Session::new(), Instant::now(), typo);
+        for panel in [Panel::Units, Panel::Date, Panel::Mortgage] {
+            app.session.apply(Command::SetPanel(panel));
+            let sentinel = "pending";
+            match panel {
+                Panel::Units => {
+                    let (f, _) = app.session.unit_form_with_result().unwrap();
+                    f.output = sentinel.into();
+                    f.input = "0.".into();
+                }
+                Panel::Date => {
+                    app.session.date_form_with_result().unwrap().0.difference = sentinel.into()
+                }
+                _ => app.session.sheet_with_result().unwrap().0.result = sentinel.into(),
+            }
+            for _ in 0..2 {
+                let _ = ctx.run(Default::default(), |ctx| {
+                    egui::CentralPanel::default().show(ctx, |ui| app.side_panel(ui, panel));
+                });
+            }
+            assert_eq!(app.session.unit_form().unwrap().input, "0.");
+            assert_eq!(app.session.unit_form().unwrap().output, sentinel);
+            if let Some(f) = app.session.date_form() {
+                assert_eq!(f.difference, sentinel);
+            }
+            if let Some(f) = app.session.sheet() {
+                assert_eq!(f.result, sentinel);
+            }
+        }
     }
 
     #[test]
