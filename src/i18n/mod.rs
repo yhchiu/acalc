@@ -8,6 +8,7 @@ use acalc::engine::{
 };
 
 mod en;
+mod zh_cn;
 mod zh_tw;
 
 mod language;
@@ -18,7 +19,8 @@ impl Locale {
         match self {
             Self::En => &en::TEXT,
             Self::ZhTw => &zh_tw::TEXT,
-            Self::ZhCn | Self::Ja | Self::Ko => &en::TEXT,
+            Self::ZhCn => &zh_cn::TEXT,
+            Self::Ja | Self::Ko => &en::TEXT,
         }
     }
 }
@@ -60,7 +62,11 @@ catalog! {
 }
 
 #[cfg(test)]
-pub const CATALOGS: &[(&str, &Catalog)] = &[("en", &en::TEXT), ("zh-TW", &zh_tw::TEXT)];
+pub const CATALOGS: &[(&str, &Catalog)] = &[
+    ("en", &en::TEXT),
+    ("zh-CN", &zh_cn::TEXT),
+    ("zh-TW", &zh_tw::TEXT),
+];
 
 #[cfg(test)]
 impl Catalog {
@@ -245,5 +251,50 @@ fn export_font_inventory() {
         for (key, text) in catalog.messages() {
             writeln!(out, "{code}\t{key}\t{}", text.replace('\n', " ")).unwrap();
         }
+    }
+}
+
+#[test]
+fn chinese_units_keep_their_region_and_conversion() {
+    use acalc::engine::{
+        units::{convert, units},
+        CalcNum,
+    };
+    use UnitId::*;
+    for (locale, us, uk) in [
+        (Locale::ZhTw, "美制加侖", "英制加侖"),
+        (Locale::ZhCn, "美制加仑", "英制加仑"),
+    ] {
+        let name = locale.text().unit;
+        assert_eq!(name(GallonsUs), us);
+        assert_eq!(name(GallonsUk), uk);
+        for (a, b) in [
+            (FluidOuncesUs, FluidOuncesUk),
+            (Ounces, TroyOunces),
+            (ShortTons, LongTons),
+        ] {
+            assert_ne!(name(a), name(b));
+        }
+        let find = |id| units(Category::Volume).iter().find(|u| u.id == id).unwrap();
+        for (id, value) in [(GallonsUs, "3.785411784"), (GallonsUk, "4.54609")] {
+            assert_eq!(
+                convert(&CalcNum::one(), find(id), find(Liters)),
+                CalcNum::parse(value)
+            );
+        }
+        assert_eq!(
+            locale
+                .text()
+                .messages()
+                .iter()
+                .map(|m| &m.0)
+                .collect::<Vec<_>>(),
+            Locale::En
+                .text()
+                .messages()
+                .iter()
+                .map(|m| &m.0)
+                .collect::<Vec<_>>()
+        );
     }
 }
