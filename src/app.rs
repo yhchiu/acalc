@@ -207,6 +207,9 @@ impl CalculatorApp {
         let mut actions = Vec::new();
         ctx.input(|input| {
             let mods_now = mods_of(input.modifiers);
+            // Tab can focus and activate the menu bar in the same frame,
+            // before menus() has recorded the new focus.
+            let navigating = self.menu_active || input.key_pressed(egui::Key::Tab);
             let mut key_mods = None;
             for event in &input.events {
                 // egui-winit emits Text immediately after its Key event. Alt
@@ -242,9 +245,7 @@ impl CalculatorApp {
                         let Some(id) = id else { continue };
                         // egui uses these keys to dismiss the menu or activate
                         // the focused item. Do not also modify the calculation.
-                        if self.menu_active
-                            && matches!(id, KeyId::Escape | KeyId::Space | KeyId::Enter)
-                        {
+                        if navigating && matches!(id, KeyId::Escape | KeyId::Space | KeyId::Enter) {
                             continue;
                         }
                         if *repeat && !matches!(id, KeyId::Backspace | KeyId::Enter) {

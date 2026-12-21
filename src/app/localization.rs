@@ -777,3 +777,40 @@ fn menu_keys_do_not_also_clear_evaluate_or_flip_bits() {
         }
     }
 }
+
+#[test]
+fn focusing_and_opening_view_in_one_frame_keeps_pending_input() {
+    use egui::Key;
+    for key in [Key::Enter, Key::Space] {
+        let ctx = egui::Context::default();
+        let mut app = localized(&ctx, Typography::initial(Appearance::default()), Locale::En);
+        if key == Key::Enter {
+            app.session.paste("12");
+            app.session.apply(Command::Add);
+        } else {
+            app.session.set_mode(Mode::Programmer);
+        }
+        frame(&ctx, &mut app, true, vec![]);
+        let events = [Key::Tab, key]
+            .into_iter()
+            .flat_map(|key| {
+                [true, false].map(|pressed| egui::Event::Key {
+                    key,
+                    physical_key: None,
+                    pressed,
+                    repeat: false,
+                    modifiers: egui::Modifiers::NONE,
+                })
+            })
+            .collect();
+        frame(&ctx, &mut app, true, events);
+        expect(&frame(&ctx, &mut app, true, vec![]), "Language");
+        if key == Key::Enter {
+            app.session.paste("30");
+            app.session.apply(Command::Equals);
+            assert_eq!(app.session.display(), "42");
+        } else {
+            assert_eq!(app.session.display(), "0");
+        }
+    }
+}
