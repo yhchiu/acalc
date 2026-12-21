@@ -46,6 +46,7 @@ impl Display {
         typo: Typography,
         session: &Session,
         keyboard: bool,
+        error_text: impl FnOnce(acalc::engine::error::CalcError) -> &'static str,
     ) {
         let painter = ui.painter_at(rect);
         painter.rect(
@@ -88,11 +89,9 @@ impl Display {
                 .with_clip_rect(top)
                 .galley(pos, galley, theme::EXPR_TEXT);
         }
-        let value = session.display();
-        let error = matches!(
-            value.as_str(),
-            "Cannot divide by zero" | "Invalid input" | "Overflow"
-        );
+        let result = session.display_result();
+        let error = result.is_err();
+        let value = result.unwrap_or_else(|e| error_text(e).to_owned());
         let galley = fit(&painter, typo, &value, bottom.width(), error);
         if self.previous != value || galley.size().x <= bottom.width() {
             self.offset = 0.;
@@ -223,6 +222,31 @@ mod tests {
                 }
                 assert_eq!(lines.len(), 3);
             }
+        }
+    }
+
+    #[test]
+    fn error_style_is_independent_of_message() {
+        let ctx = egui::Context::default();
+        ctx.set_fonts(crate::fonts::definitions());
+        let typo = Typography::initial(Appearance::default());
+        let mut session = Session::new();
+        session.paste("?");
+        for message in ["Invalid input", "123"] {
+            let out = ctx.run(Default::default(), |ctx| {
+                egui::CentralPanel::default().show(ctx, |ui| {
+                    let rect =
+                        Rect::from_min_size(ui.min_rect().min, vec2(500., typo.display_height()));
+                    Display::default().show(ui, rect, typo, &session, true, |_| message);
+                });
+            });
+            assert!(out.shapes.iter().any(|s| match &s.shape {
+                egui::Shape::Text(t) if t.galley.text() == message => {
+                    let format = &t.galley.job.sections[0].format;
+                    format.color == theme::ERROR_TEXT && format.font_id == typo.font(Role::Error)
+                }
+                _ => false,
+            }));
         }
     }
 

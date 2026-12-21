@@ -262,13 +262,22 @@ impl ProgrammerCalc {
 
     /// Decimal shows the signed value. Other bases show the bit pattern.
     pub fn display(&self) -> String {
+        self.display_result().unwrap_or_else(|e| e.to_string())
+    }
+
+    pub fn display_result(&self) -> Result<String, CalcError> {
         if let Some(err) = self.error {
-            return err.message().to_string();
+            return Err(err);
         }
         if let Some(Current::Typing(entry)) = &self.current {
-            return format_entry(entry, self.base, self.grouping);
+            return Ok(format_entry(entry, self.base, self.grouping));
         }
-        format_bits(self.bits(), self.base, self.word, self.grouping)
+        Ok(format_bits(
+            self.bits(),
+            self.base,
+            self.word,
+            self.grouping,
+        ))
     }
 
     pub fn expression(&self) -> String {

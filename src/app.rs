@@ -446,8 +446,14 @@ impl CalculatorApp {
         let spec = self.typo.spec(mode);
         let area = ui.available_rect_before_wrap();
         let (display, rest) = take_top(area, self.typo.display_height(), layout::SECTION_GAP);
-        self.display
-            .show(ui, display, self.typo, &self.session, !self.editing_panel);
+        self.display.show(
+            ui,
+            display,
+            self.typo,
+            &self.session,
+            !self.editing_panel,
+            acalc::engine::error::CalcError::message,
+        );
         let (header, keys) = if spec.header > 0.0 {
             take_top(rest, spec.header, layout::SECTION_GAP)
         } else {

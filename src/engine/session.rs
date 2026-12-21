@@ -376,26 +376,30 @@ impl Session {
     }
 
     pub fn display(&self) -> String {
+        self.display_result().unwrap_or_else(|e| e.to_string())
+    }
+
+    pub fn display_result(&self) -> Result<String, CalcError> {
         if let Some(err) = self.notice {
-            return err.message().to_string();
+            return Err(err);
         }
         match self.mode {
-            Mode::Standard => self.standard.display(),
+            Mode::Standard => self.standard.display_result(),
             Mode::Scientific => self
                 .scientific
                 .as_ref()
-                .map(|s| s.display())
-                .unwrap_or_else(|| "0".into()),
+                .map(|s| s.display_result())
+                .unwrap_or_else(|| Ok("0".into())),
             Mode::Programmer => self
                 .programmer
                 .as_ref()
-                .map(|p| p.display())
-                .unwrap_or_else(|| "0".into()),
+                .map(|p| p.display_result())
+                .unwrap_or_else(|| Ok("0".into())),
             Mode::Statistics => self
                 .statistics
                 .as_ref()
-                .map(|s| s.keypad().display())
-                .unwrap_or_else(|| "0".into()),
+                .map(|s| s.keypad().display_result())
+                .unwrap_or_else(|| Ok("0".into())),
         }
     }
 
@@ -1269,6 +1273,37 @@ mod tests {
             s.recall(0);
             assert_eq!(s.apply(Copy), Effect::Copy(result.into()));
         }
+    }
+
+    #[test]
+    fn errors_survive_rendering_and_notice_takes_precedence() {
+        use Command::*;
+        for mode in [
+            Mode::Standard,
+            Mode::Scientific,
+            Mode::Programmer,
+            Mode::Statistics,
+        ] {
+            let mut s = Session::new();
+            s.set_mode(mode);
+            s.paste("");
+            assert_eq!(s.display_result(), Err(CalcError::InvalidInput));
+            press(&mut s, &[Digit(1), Div, Digit(0), Equals]);
+            assert_eq!(s.display_result(), Err(CalcError::DivideByZero));
+            s.notice = Some(CalcError::Overflow);
+            assert_eq!(s.display_result(), Err(CalcError::Overflow));
+            assert_eq!(s.apply(Copy), Effect::Copy("Cannot divide by zero".into()));
+            press(&mut s, &[Clear, Digit(3)]);
+            assert_eq!(s.display_result().as_deref(), Ok("3"));
+        }
+        let mut s = Session::new();
+        s.apply(ToggleGrouping);
+        s.paste("1234");
+        assert_eq!(s.display_result().as_deref(), Ok("1,234"));
+        press(&mut s, &[Clear, Dot]);
+        assert_eq!(s.display_result().as_deref(), Ok("0."));
+        s.paste("1e-7");
+        assert_eq!(s.display_result().as_deref(), Ok("1e-7"));
     }
 
     fn press(session: &mut Session, commands: &[Command]) {

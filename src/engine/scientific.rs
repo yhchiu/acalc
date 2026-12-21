@@ -289,18 +289,22 @@ impl ScientificCalc {
     }
 
     pub fn display(&self) -> String {
+        self.display_result().unwrap_or_else(|e| e.to_string())
+    }
+
+    pub fn display_result(&self) -> Result<String, CalcError> {
         if let Some(err) = self.error {
-            return err.message().to_string();
+            return Err(err);
         }
         if let Some(text) = &self.override_text {
             if matches!(self.current, Some(Current::Ready { .. }) | None) {
-                return text.clone();
+                return Ok(text.clone());
             }
         }
         if let Some(Current::Typing(entry)) = &self.current {
-            return format_entry_text(&entry.text(), self.grouping);
+            return Ok(format_entry_text(&entry.text(), self.grouping));
         }
-        self.fmt(&self.value_now())
+        Ok(self.fmt(&self.value_now()))
     }
 
     pub fn expression(&self) -> String {

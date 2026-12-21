@@ -126,13 +126,17 @@ impl StandardCalc {
     }
 
     pub fn display(&self) -> String {
+        self.display_result().unwrap_or_else(|e| e.to_string())
+    }
+
+    pub fn display_result(&self) -> Result<String, CalcError> {
         if let Some(err) = self.error {
-            return err.message().to_string();
+            return Err(err);
         }
         if let Some(text) = &self.entry {
-            return format_entry(text, self.grouping);
+            return Ok(format_entry(text, self.grouping));
         }
-        self.fmt(&self.shown)
+        Ok(self.fmt(&self.shown))
     }
 
     pub fn expression(&self) -> String {
