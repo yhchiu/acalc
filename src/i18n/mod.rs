@@ -52,7 +52,7 @@ macro_rules! catalog {
     }
 }
 catalog! {
-    menu: Menu { title, view, edit, help, standard, scientific, programmer, statistics, appearance, history, grouping, basic, units, date, sheets, mortgage, lease, mpg, liters, copy, paste, clear, about },
+    menu: Menu { title, combined, view, edit, help, standard, scientific, programmer, statistics, appearance, history, grouping, basic, units, date, sheets, mortgage, lease, mpg, liters, copy, paste, clear, about },
     panel: PanelText { degrees, radians, grads, add, empty, unit_from, unit_to, value, date_from, date_to, shift, years, months, days, solve, calculate, drag },
     appearance: Settings { heading, default, mono, keys, result, interface, reset, apply, cancel, failed },
     about: About { description, precedence, fonts, ok },

@@ -86,7 +86,7 @@ impl Appearance {
                         ui.spacing_mut().interact_size.y = (desktop.general * 1.7).max(24.);
                         ui.heading(labels.heading);
                         self.preview(ui, desktop);
-                        ui.horizontal(|ui| {
+                        ui.horizontal_wrapped(|ui| {
                             ui.radio_value(&mut self.monospace, false, labels.default);
                             ui.radio_value(
                                 &mut self.monospace,
@@ -121,27 +121,22 @@ impl Appearance {
                                 ui.end_row();
                             });
                         ui.separator();
-                        ui.horizontal(|ui| {
+                        ui.horizontal_wrapped(|ui| {
                             if ui.button(labels.reset).clicked() {
                                 *self = Self::default();
                                 action = Action::Apply;
                             }
-                            ui.with_layout(
-                                egui::Layout::right_to_left(egui::Align::Center),
-                                |ui| {
-                                    let apply = egui::Button::new(
-                                        RichText::new(labels.apply).color(Color32::WHITE),
-                                    )
-                                    .fill(theme::ACCENT)
-                                    .min_size(vec2(58.0, 26.0));
-                                    if ui.add(apply).clicked() {
-                                        action = Action::Apply;
-                                    }
-                                    if ui.button(labels.cancel).clicked() {
-                                        action = Action::Cancel;
-                                    }
-                                },
-                            );
+                            if ui.button(labels.cancel).clicked() {
+                                action = Action::Cancel;
+                            }
+                            let apply = egui::Button::new(
+                                RichText::new(labels.apply).color(Color32::WHITE),
+                            )
+                            .fill(theme::ACCENT)
+                            .min_size(vec2(58., 26.));
+                            if ui.add(apply).clicked() {
+                                action = Action::Apply;
+                            }
                         });
                     });
                 });

@@ -321,6 +321,8 @@ impl CalculatorApp {
         }
         if self.save_failed {
             egui::Window::new(self.text.appearance.heading)
+                .id(egui::Id::new("save-failure"))
+                .max_width(ctx.screen_rect().width() - 24.)
                 .open(&mut self.save_failed)
                 .collapsible(false)
                 .resizable(false)
@@ -345,133 +347,113 @@ impl CalculatorApp {
 
     fn menus(&mut self, ui: &mut egui::Ui) {
         self.menu_style(ui);
+        let m = self.text.menu;
         egui::menu::bar(ui, |ui| {
-            ui.menu_button(self.text.menu.view, |ui| {
-                self.menu_style(ui);
-                let room = ui.ctx().screen_rect().height() - self.typo.menu_height() - 18.;
-                ScrollArea::vertical()
-                    .max_height(room.max(50.))
-                    .show(ui, |ui| self.view_menu(ui));
+            let compact = menu_width(ui, m, self.typo.font(Role::Menu)) > ui.available_width();
+            let first = if compact { m.combined } else { m.view };
+            egui::menu::menu_custom_button(ui, egui::Button::new(first), |ui| {
+                self.popup(ui, |app, ui| {
+                    app.view_menu(ui);
+                    if compact {
+                        ui.separator();
+                        app.edit_menu(ui);
+                        ui.separator();
+                        app.help_menu(ui);
+                    }
+                });
             });
-            ui.menu_button(self.text.menu.edit, |ui| {
-                self.menu_style(ui);
-                self.edit_menu(ui)
-            });
-            ui.menu_button(self.text.menu.help, |ui| {
-                self.menu_style(ui);
-                if ui.button(self.text.menu.about).clicked() {
-                    self.about = true;
-                    ui.close_menu();
-                }
-            });
+            if !compact {
+                egui::menu::menu_custom_button(ui, egui::Button::new(m.edit), |ui| {
+                    self.popup(ui, Self::edit_menu)
+                });
+                egui::menu::menu_custom_button(ui, egui::Button::new(m.help), |ui| {
+                    self.popup(ui, Self::help_menu)
+                });
+            }
         });
     }
 
+    fn popup(&mut self, ui: &mut egui::Ui, contents: impl FnOnce(&mut Self, &mut egui::Ui)) {
+        self.menu_style(ui);
+        let screen = ui.ctx().screen_rect();
+        ui.set_width(
+            (self.typo.desktop.menu * 15.)
+                .min(screen.width() - 24.)
+                .max(60.),
+        );
+        ScrollArea::vertical()
+            .max_height((screen.height() - self.typo.menu_height() - 18.).max(50.))
+            .show(ui, |ui| contents(self, ui));
+    }
+
+    fn help_menu(&mut self, ui: &mut egui::Ui) {
+        if ui.button(self.text.menu.about).clicked() {
+            self.about = true;
+            ui.close_menu();
+        }
+    }
+
     fn view_menu(&mut self, ui: &mut egui::Ui) {
-        self.mode_item(
-            ui,
-            &format!("{}    Alt+1", self.text.menu.standard),
-            Mode::Standard,
-        );
-        self.mode_item(
-            ui,
-            &format!("{}    Alt+2", self.text.menu.scientific),
-            Mode::Scientific,
-        );
-        self.mode_item(
-            ui,
-            &format!("{}    Alt+3", self.text.menu.programmer),
-            Mode::Programmer,
-        );
-        self.mode_item(
-            ui,
-            &format!("{}    Alt+4", self.text.menu.statistics),
-            Mode::Statistics,
-        );
+        let m = self.text.menu;
+        for (label, shortcut, mode) in [
+            (m.standard, "Alt+1", Mode::Standard),
+            (m.scientific, "Alt+2", Mode::Scientific),
+            (m.programmer, "Alt+3", Mode::Programmer),
+            (m.statistics, "Alt+4", Mode::Statistics),
+        ] {
+            if menu_item(ui, label, shortcut, self.session.mode() == mode) {
+                self.session.apply(Command::SetMode(mode));
+                ui.close_menu();
+            }
+        }
         ui.separator();
-        if ui.button(self.text.menu.appearance).clicked() {
+        if ui.button(m.appearance).clicked() {
             self.draft = Some(self.typo.prefs);
             ui.close_menu();
             ui.ctx().request_repaint();
         }
-        self.panel_item(
-            ui,
-            &format!("{}    Ctrl+H", self.text.menu.history),
-            Panel::History,
-        );
-        if ui
-            .selectable_label(self.session.grouping(), self.text.menu.grouping)
-            .clicked()
-        {
+        self.panel_item(ui, m.history, "Ctrl+H", Panel::History);
+        if menu_item(ui, m.grouping, "", self.session.grouping()) {
             self.session.apply(Command::ToggleGrouping);
             ui.close_menu();
         }
-        self.panel_item(
-            ui,
-            &format!("{}    Ctrl+F4", self.text.menu.basic),
-            Panel::None,
-        );
-        self.panel_item(
-            ui,
-            &format!("{}    Ctrl+U", self.text.menu.units),
-            Panel::Units,
-        );
-        self.panel_item(
-            ui,
-            &format!("{}    Ctrl+E", self.text.menu.date),
-            Panel::Date,
-        );
-        ui.menu_button(self.text.menu.sheets, |ui| {
-            self.menu_style(ui);
-            self.panel_item(ui, self.text.menu.mortgage, Panel::Mortgage);
-            self.panel_item(ui, self.text.menu.lease, Panel::Lease);
-            self.panel_item(ui, self.text.menu.mpg, Panel::Mpg);
-            self.panel_item(ui, self.text.menu.liters, Panel::LitersPer100);
+        self.panel_item(ui, m.basic, "Ctrl+F4", Panel::None);
+        self.panel_item(ui, m.units, "Ctrl+U", Panel::Units);
+        self.panel_item(ui, m.date, "Ctrl+E", Panel::Date);
+        ui.menu_button(m.sheets, |ui| {
+            self.popup(ui, |app, ui| {
+                app.panel_item(ui, m.mortgage, "", Panel::Mortgage);
+                app.panel_item(ui, m.lease, "", Panel::Lease);
+                app.panel_item(ui, m.mpg, "", Panel::Mpg);
+                app.panel_item(ui, m.liters, "", Panel::LitersPer100);
+            });
         });
     }
 
-    fn mode_item(&mut self, ui: &mut egui::Ui, label: &str, mode: Mode) {
-        if ui
-            .selectable_label(self.session.mode() == mode, label)
-            .clicked()
-        {
-            self.session.apply(Command::SetMode(mode));
-            ui.close_menu();
-        }
-    }
-
-    fn panel_item(&mut self, ui: &mut egui::Ui, label: &str, panel: Panel) {
+    fn panel_item(&mut self, ui: &mut egui::Ui, label: &str, shortcut: &str, panel: Panel) {
         let on = self.session.panel() == panel && panel != Panel::None;
-        if ui.selectable_label(on, label).clicked() {
+        if menu_item(ui, label, shortcut, on) {
             self.session.apply(Command::SetPanel(panel));
             ui.close_menu();
         }
     }
 
     fn edit_menu(&mut self, ui: &mut egui::Ui) {
-        if ui
-            .button(&format!("{}    Ctrl+C", self.text.menu.copy))
-            .clicked()
-        {
+        let m = self.text.menu;
+        if menu_item(ui, m.copy, "Ctrl+C", false) {
             if let Effect::Copy(text) = self.session.apply(Command::Copy) {
                 ui.ctx().copy_text(text);
             }
             ui.close_menu();
         }
-        if ui
-            .button(&format!("{}    Ctrl+V", self.text.menu.paste))
-            .clicked()
-        {
+        if menu_item(ui, m.paste, "Ctrl+V", false) {
             if let Some(text) = read_clipboard() {
                 self.session.paste(&text);
             }
             ui.close_menu();
         }
         ui.separator();
-        if ui
-            .button(&format!("{}    Ctrl+Shift+D", self.text.menu.clear))
-            .clicked()
-        {
+        if menu_item(ui, m.clear, "Ctrl+Shift+D", false) {
             self.session.apply(Command::ClearHistory);
             ui.close_menu();
         }
@@ -1168,6 +1150,9 @@ impl CalculatorApp {
         let mut open = self.about;
         let mut close = false;
         egui::Window::new(self.text.menu.about)
+            .id(egui::Id::new("about"))
+            .max_size(ctx.screen_rect().size() - vec2(24., 56.))
+            .vscroll(true)
             .open(&mut open)
             .collapsible(false)
             .resizable(false)
@@ -1175,22 +1160,53 @@ impl CalculatorApp {
                 ui.label(concat!("acalc ", env!("CARGO_PKG_VERSION")));
                 ui.label(self.text.about.description);
                 ui.label(self.text.about.precedence);
-                for (title, text) in [
-                    ("acalc (GPL-3.0-only)", include_str!("../LICENSE")),
-                    (self.text.about.fonts, crate::fonts::LICENSES),
+                for (id, title, text) in [
+                    (
+                        "software",
+                        "acalc (GPL-3.0-only)",
+                        include_str!("../LICENSE"),
+                    ),
+                    ("fonts", self.text.about.fonts, crate::fonts::LICENSES),
                 ] {
-                    ui.collapsing(title, |ui| {
-                        ScrollArea::vertical()
-                            .max_height(ui.ctx().screen_rect().height() * 0.4)
-                            .show(ui, |ui| {
-                                ui.add(egui::Label::new(text).wrap().selectable(true));
-                            });
-                    });
+                    egui::CollapsingHeader::new(title)
+                        .id_salt(id)
+                        .show(ui, |ui| {
+                            ScrollArea::vertical()
+                                .max_height(ui.ctx().screen_rect().height() * 0.4)
+                                .show(ui, |ui| {
+                                    ui.add(egui::Label::new(text).wrap().selectable(true));
+                                });
+                        });
                 }
                 close = ui.button(self.text.about.ok).clicked();
             });
         self.about = open && !close;
     }
+}
+
+fn menu_width(ui: &egui::Ui, m: crate::i18n::Menu, font: FontId) -> f32 {
+    let padding = ui.spacing().button_padding.x * 2.;
+    [m.view, m.edit, m.help]
+        .into_iter()
+        .map(|label| {
+            ui.painter()
+                .layout_no_wrap(label.into(), font.clone(), theme::TEXT)
+                .size()
+                .x
+                + padding
+        })
+        .sum::<f32>()
+        + ui.spacing().item_spacing.x * 2.
+}
+
+fn menu_item(ui: &mut egui::Ui, label: &str, shortcut: &str, selected: bool) -> bool {
+    ui.add(
+        egui::Button::new(label)
+            .wrap()
+            .selected(selected)
+            .shortcut_text(shortcut),
+    )
+    .clicked()
 }
 
 /// Split `rect` into a band of height `h` at the top and the rest below `gap`.
@@ -1249,8 +1265,9 @@ impl Pad {
 
     /// One keypad key painted into `rect`. Returns true when clicked.
     fn key(self, ui: &mut egui::Ui, rect: Rect, label: &str, kind: Kind, enabled: bool) -> bool {
-        // Hex "C" and Clear "C" share a label, so digits get their own id space.
-        let id = ui.id().with(("key", label, matches!(kind, Kind::Digit)));
+        // The grid emits every cell in a fixed order, even when disabled.
+        let id = ui.auto_id_with("key");
+        ui.skip_ahead_auto_ids(1);
         let sense = if enabled {
             Sense::click()
         } else {
@@ -1332,7 +1349,9 @@ fn segment_track(ui: &egui::Ui, rect: Rect) {
 impl Pad {
     /// One option of a segmented selector. Returns true when clicked.
     fn choice(self, ui: &mut egui::Ui, rect: Rect, label: &str, selected: bool) -> bool {
-        let response = ui.interact(rect, ui.id().with(("choice", label)), Sense::click());
+        let id = ui.auto_id_with("choice");
+        ui.skip_ahead_auto_ids(1);
+        let response = ui.interact(rect, id, Sense::click());
         let painter = ui.painter();
         if selected {
             painter.rect(
@@ -1659,7 +1678,11 @@ mod interface_tests {
                 frame(app, vec![]);
             };
             click(&mut app, "View");
-            click(&mut app, "Scientific    Alt+2");
+            let open = frame(&mut app, vec![]);
+            let item = open.iter().find(|t| t.0 == "Scientific").unwrap();
+            let shortcut = open.iter().find(|t| t.0 == "Alt+2").unwrap();
+            assert!(item.2.x < shortcut.2.x && (item.2.y - shortcut.2.y).abs() < 1.);
+            click(&mut app, "Scientific");
             assert_eq!(app.session.mode(), Mode::Scientific);
             for panel in [
                 Panel::History,
@@ -1707,6 +1730,93 @@ mod data_tests {
             },
             |ctx| app.show(ctx),
         )
+    }
+
+    #[test]
+    fn long_menus_collapse_at_the_measured_threshold() {
+        let ctx = egui::Context::default();
+        let mut typo = Typography::initial(Appearance::default());
+        typo.desktop.menu = 18.;
+        let mut app = CalculatorApp::new(&ctx, Session::new(), Instant::now(), typo);
+        let mut text = *app.text;
+        text.menu.view = "Ansicht";
+        text.menu.edit = "Bearbeiten";
+        text.menu.help = "Hilfe";
+        app.text = Box::leak(Box::new(text));
+        let mut threshold = 0.;
+        let _ = ctx.run(Default::default(), |ctx| {
+            egui::CentralPanel::default().show(ctx, |ui| {
+                egui::menu::bar(ui, |ui| {
+                    threshold = menu_width(ui, app.text.menu, typo.font(Role::Menu))
+                });
+            });
+        });
+        assert!(threshold > 202.);
+        for width in [
+            202.,
+            threshold - 1.,
+            threshold - 1.,
+            threshold + 1.,
+            threshold + 1.,
+            202.,
+        ] {
+            let out = ctx.run(
+                egui::RawInput {
+                    screen_rect: Some(Rect::from_min_size(
+                        egui::Pos2::ZERO,
+                        vec2(width + 16., 400.),
+                    )),
+                    ..Default::default()
+                },
+                |ctx| app.show(ctx),
+            );
+            let has = |s: &str| {
+                out.shapes
+                    .iter()
+                    .any(|shape| matches!(&shape.shape,egui::Shape::Text(t) if t.galley.text()==s))
+            };
+            assert_eq!(has("Menu"), width < threshold);
+            for label in ["Ansicht", "Bearbeiten", "Hilfe"] {
+                assert_eq!(has(label), width >= threshold);
+            }
+        }
+    }
+
+    #[test]
+    fn both_programmer_c_keys_have_distinct_actions() {
+        let ctx = egui::Context::default();
+        let typo = Typography::initial(Appearance::default());
+        let mut s = Session::new();
+        s.set_mode(Mode::Programmer);
+        s.apply(Command::Hex);
+        let mut app = CalculatorApp::new(&ctx, s, Instant::now(), typo);
+        let mut buttons: Vec<_> = frame(&ctx, &mut app, vec![])
+            .shapes
+            .into_iter()
+            .filter_map(|s| match s.shape {
+                egui::Shape::Text(t) if t.galley.text() == "C" => {
+                    Some(t.pos + t.galley.size() * 0.5)
+                }
+                _ => None,
+            })
+            .collect();
+        assert_eq!(buttons.len(), 2);
+        buttons.sort_by(|a, b| a.x.total_cmp(&b.x));
+        for (pos, value) in buttons.into_iter().zip(["C", "0"]) {
+            let button = |pressed| egui::Event::PointerButton {
+                pos,
+                button: egui::PointerButton::Primary,
+                pressed,
+                modifiers: egui::Modifiers::NONE,
+            };
+            frame(
+                &ctx,
+                &mut app,
+                vec![egui::Event::PointerMoved(pos), button(true)],
+            );
+            frame(&ctx, &mut app, vec![button(false)]);
+            assert_eq!(app.session.display(), value);
+        }
     }
 
     #[test]

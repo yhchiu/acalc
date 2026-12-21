@@ -3,6 +3,7 @@ use super::*;
 pub static TEXT: Catalog = Catalog {
     menu: Menu {
         title: "Calculator",
+        combined: "Menu",
         view: "View",
         edit: "Edit",
         help: "Help",
