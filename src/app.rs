@@ -965,87 +965,62 @@ impl CalculatorApp {
 
     fn units_panel(&mut self, ui: &mut egui::Ui) {
         panel_title(ui, "Unit conversion");
-        let (output, focused) = {
-            let Some((form, cached)) = self.session.unit_form_with_result() else {
-                return;
-            };
-            let previous = (form.category, form.from_index, form.to_index);
-            let mut category = form.category;
-            ComboBox::from_id_salt("unit-category")
-                .selected_text(category.label())
-                .show_ui(ui, |ui| {
-                    for item in Category::all() {
-                        ui.selectable_value(&mut category, *item, item.label());
-                    }
-                });
-            if category != form.category {
-                form.category = category;
-                form.from_index = 0;
-                form.to_index = 1.min(units::units(category).len().saturating_sub(1));
-            }
-            let names: Vec<&str> = units::units(form.category).iter().map(|u| u.name).collect();
-            let mut from_index = form.from_index.min(names.len().saturating_sub(1));
-            let mut to_index = form.to_index.min(names.len().saturating_sub(1));
-            combo_index(ui, "unit-from", "From", &names, &mut from_index);
-            combo_index(ui, "unit-to", "To", &names, &mut to_index);
-            form.from_index = from_index;
-            form.to_index = to_index;
-            ui.label("Value");
-            let value_edit = ui.add(TextEdit::singleline(&mut form.input).desired_width(240.0));
-            let focused = value_edit.has_focus();
-            if value_edit.changed() || previous != (form.category, from_index, to_index) {
-                *cached = form.recompute_value();
-            }
-            (form.output.clone(), focused)
+        let Some(form) = self.session.unit_form_mut() else {
+            return;
         };
-        self.editing_panel |= focused;
-        ui.label(format!("Result: {output}"));
+        let mut category = form.category;
+        ComboBox::from_id_salt("unit-category")
+            .selected_text(category.label())
+            .show_ui(ui, |ui| {
+                for item in Category::all() {
+                    ui.selectable_value(&mut category, *item, item.label());
+                }
+            });
+        if category != form.category {
+            form.category = category;
+            form.from_index = 0;
+            form.to_index = 1.min(units::units(category).len().saturating_sub(1));
+        }
+        let names: Vec<&str> = units::units(form.category).iter().map(|u| u.name).collect();
+        let mut from_index = form.from_index.min(names.len().saturating_sub(1));
+        let mut to_index = form.to_index.min(names.len().saturating_sub(1));
+        combo_index(ui, "unit-from", "From", &names, &mut from_index);
+        combo_index(ui, "unit-to", "To", &names, &mut to_index);
+        form.from_index = from_index;
+        form.to_index = to_index;
+        ui.label("Value");
+        let value_edit = ui.add(TextEdit::singleline(&mut form.input).desired_width(240.0));
+        self.editing_panel |= value_edit.has_focus();
+        let (form, _) = self.session.unit_form_with_result().unwrap();
+        ui.label(format!("Result: {}", form.output));
     }
 
     fn date_panel(&mut self, ui: &mut egui::Ui) {
         panel_title(ui, "Date calculation");
-        let mut focused = false;
-        let shifted = {
-            let Some((form, cached)) = self.session.date_form_with_result() else {
-                return;
-            };
-            let mut changed = false;
-            ui.label("From");
-            let (from_changed, from_focus) = date_row(
-                ui,
-                &mut form.from_year,
-                &mut form.from_month,
-                &mut form.from_day,
-            );
-            changed |= from_changed;
-            focused |= from_focus;
-            ui.label("To");
-            let (to_changed, to_focus) =
-                date_row(ui, &mut form.to_year, &mut form.to_month, &mut form.to_day);
-            changed |= to_changed;
-            focused |= to_focus;
-            if changed {
-                *cached = form.recompute_dates();
-            }
-            ui.label(&form.difference);
-            ui.separator();
-            ui.label("Add or subtract from the From date");
-            changed = false;
-            ui.horizontal(|ui| {
-                let (years_changed, years_focus) = labeled_edit(ui, "Years", &mut form.add_years);
-                let (months_changed, months_focus) =
-                    labeled_edit(ui, "Months", &mut form.add_months);
-                let (days_changed, days_focus) = labeled_edit(ui, "Days", &mut form.add_days);
-                changed |= years_changed || months_changed || days_changed;
-                focused |= years_focus || months_focus || days_focus;
-            });
-            if changed {
-                *cached = form.recompute_dates();
-            }
-            form.shifted.clone()
+        let Some(form) = self.session.date_form_mut() else {
+            return;
         };
-        self.editing_panel |= focused;
-        ui.label(format!("Result: {shifted}"));
+        ui.label("From");
+        self.editing_panel |= date_row(
+            ui,
+            &mut form.from_year,
+            &mut form.from_month,
+            &mut form.from_day,
+        );
+        ui.label("To");
+        self.editing_panel |= date_row(ui, &mut form.to_year, &mut form.to_month, &mut form.to_day);
+        let (form, _) = self.session.date_form_with_result().unwrap();
+        ui.label(&form.difference);
+        ui.separator();
+        ui.label("Add or subtract from the From date");
+        let form = self.session.date_form_mut().unwrap();
+        ui.horizontal(|ui| {
+            self.editing_panel |= labeled_edit(ui, "Years", &mut form.add_years);
+            self.editing_panel |= labeled_edit(ui, "Months", &mut form.add_months);
+            self.editing_panel |= labeled_edit(ui, "Days", &mut form.add_days);
+        });
+        let (form, _) = self.session.date_form_with_result().unwrap();
+        ui.label(format!("Result: {}", form.shifted));
     }
 
     fn sheet_panel(&mut self, ui: &mut egui::Ui) {
@@ -1059,7 +1034,7 @@ impl CalculatorApp {
         panel_title(ui, title);
         let mut focused = false;
         {
-            let Some((form, cached)) = self.session.sheet_with_result() else {
+            let Some(form) = self.session.sheet_mut() else {
                 return;
             };
             let labels: Vec<&str> = form.kind.labels().to_vec();
@@ -1068,21 +1043,25 @@ impl CalculatorApp {
             for (i, label) in labels.iter().enumerate() {
                 ui.radio_value(&mut unknown, i, *label);
             }
-            let mut changed = form.unknown != unknown;
+
             form.unknown = unknown;
+            let (form, _) = self.session.sheet_with_result(false).unwrap();
+            let result = form.result.clone();
+            let form = self.session.sheet_mut().unwrap();
             for (i, label) in labels.iter().enumerate() {
                 ui.label(*label);
                 if i == unknown {
-                    ui.label(&form.result);
+                    ui.label(&result);
                 } else if i < form.values.len() {
                     let edit =
                         ui.add(TextEdit::singleline(&mut form.values[i]).desired_width(220.0));
-                    changed |= edit.changed();
+
                     focused |= edit.has_focus();
                 }
             }
-            if ui.button("Calculate").clicked() || changed {
-                *cached = form.recompute_value();
+            let force = ui.button("Calculate").clicked();
+            let (form, _) = self.session.sheet_with_result(force).unwrap();
+            if result != form.result {
                 ui.ctx().request_repaint();
             }
             ui.label(format!("Result: {}", form.result));
@@ -1295,28 +1274,20 @@ fn combo_index(ui: &mut egui::Ui, id: &str, caption: &str, names: &[&str], index
         });
 }
 
-fn date_row(
-    ui: &mut egui::Ui,
-    year: &mut String,
-    month: &mut String,
-    day: &mut String,
-) -> (bool, bool) {
+fn date_row(ui: &mut egui::Ui, year: &mut String, month: &mut String, day: &mut String) -> bool {
     ui.horizontal(|ui| {
         let y = ui.add(TextEdit::singleline(year).desired_width(70.0));
         let m = ui.add(TextEdit::singleline(month).desired_width(40.0));
         let d = ui.add(TextEdit::singleline(day).desired_width(40.0));
-        (
-            y.changed() || m.changed() || d.changed(),
-            y.has_focus() || m.has_focus() || d.has_focus(),
-        )
+        y.has_focus() || m.has_focus() || d.has_focus()
     })
     .inner
 }
 
-fn labeled_edit(ui: &mut egui::Ui, label: &str, text: &mut String) -> (bool, bool) {
+fn labeled_edit(ui: &mut egui::Ui, label: &str, text: &mut String) -> bool {
     ui.label(label);
     let edit = ui.add(TextEdit::singleline(text).desired_width(48.0));
-    (edit.changed(), edit.has_focus())
+    edit.has_focus()
 }
 
 fn mods_of(mods: egui::Modifiers) -> Mods {
@@ -1650,31 +1621,20 @@ mod data_tests {
         let mut app = CalculatorApp::new(&ctx, Session::new(), Instant::now(), typo);
         for panel in [Panel::Units, Panel::Date, Panel::Mortgage] {
             app.session.apply(Command::SetPanel(panel));
-            let sentinel = "pending";
-            match panel {
-                Panel::Units => {
-                    let (f, _) = app.session.unit_form_with_result().unwrap();
-                    f.output = sentinel.into();
-                    f.input = "0.".into();
-                }
-                Panel::Date => {
-                    app.session.date_form_with_result().unwrap().0.difference = sentinel.into()
-                }
-                _ => app.session.sheet_with_result().unwrap().0.result = sentinel.into(),
-            }
+            app.session.unit_form_mut().unwrap().input = "0.".into();
+            let (unit, _) = app.session.unit_form_with_result().unwrap();
+            let unit = unit.clone();
+            let date = app.session.date_form().cloned();
+            let sheet = app.session.sheet().cloned();
             for _ in 0..2 {
                 let _ = ctx.run(Default::default(), |ctx| {
                     egui::CentralPanel::default().show(ctx, |ui| app.side_panel(ui, panel));
                 });
             }
             assert_eq!(app.session.unit_form().unwrap().input, "0.");
-            assert_eq!(app.session.unit_form().unwrap().output, sentinel);
-            if let Some(f) = app.session.date_form() {
-                assert_eq!(f.difference, sentinel);
-            }
-            if let Some(f) = app.session.sheet() {
-                assert_eq!(f.result, sentinel);
-            }
+            assert_eq!(app.session.unit_form(), Some(&unit));
+            assert_eq!(app.session.date_form(), date.as_ref());
+            assert_eq!(app.session.sheet(), sheet.as_ref());
         }
     }
 

@@ -26,7 +26,7 @@ pub enum Effect {
     Paste,
 }
 
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct UnitForm {
     pub category: Category,
     pub from_index: usize,
@@ -77,7 +77,7 @@ pub struct DateResults {
     pub shifted: Result<CivilDate, CalcError>,
 }
 
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct DateForm {
     pub from_year: String,
     pub from_month: String,
@@ -192,7 +192,7 @@ sheets! {
     },
 }
 
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct SheetForm {
     pub kind: SheetKind,
     pub unknown: usize,
@@ -267,27 +267,31 @@ impl SheetForm {
     }
 }
 
-// The original forms remain constructible with their public string fields.
-// Invalidate the typed cache only when a caller borrows a legacy mutable form.
+// A mutable borrow for egui edits does not imply a change. Keep one snapshot
+// per open form so legacy edits and explicit recompute calls cannot leave a
+// stale typed value. Only expose the synchronized pair by shared reference.
 struct Cached<F, R> {
     form: F,
-    result: Option<R>,
+    snapshot: F,
+    result: R,
 }
 
-impl<F, R> Cached<F, R> {
+impl<F: Clone + PartialEq, R> Cached<F, R> {
     fn new(mut form: F, compute: fn(&mut F) -> R) -> Self {
-        let result = Some(compute(&mut form));
-        Self { form, result }
+        let result = compute(&mut form);
+        Self {
+            snapshot: form.clone(),
+            form,
+            result,
+        }
     }
 
-    fn edit(&mut self) -> &mut F {
-        self.result = None;
-        &mut self.form
-    }
-
-    fn parts(&mut self, compute: fn(&mut F) -> R) -> (&mut F, &mut R) {
-        let result = self.result.get_or_insert_with(|| compute(&mut self.form));
-        (&mut self.form, result)
+    fn parts(&mut self, compute: fn(&mut F) -> R, force: bool) -> (&F, &R) {
+        if force || self.form != self.snapshot {
+            self.result = compute(&mut self.form);
+            self.snapshot.clone_from(&self.form);
+        }
+        (&self.form, &self.result)
     }
 }
 
@@ -371,11 +375,11 @@ impl Session {
     }
 
     pub fn unit_form_mut(&mut self) -> Option<&mut UnitForm> {
-        self.units.as_mut().map(Cached::edit)
+        self.units.as_mut().map(|s| &mut s.form)
     }
 
-    pub fn unit_form_with_result(&mut self) -> Option<(&mut UnitForm, &mut Conversion)> {
-        Some(self.units.as_mut()?.parts(UnitForm::recompute_value))
+    pub fn unit_form_with_result(&mut self) -> Option<(&UnitForm, &Conversion)> {
+        Some(self.units.as_mut()?.parts(UnitForm::recompute_value, false))
     }
 
     pub fn date_form(&self) -> Option<&DateForm> {
@@ -383,11 +387,11 @@ impl Session {
     }
 
     pub fn date_form_mut(&mut self) -> Option<&mut DateForm> {
-        self.dates.as_mut().map(Cached::edit)
+        self.dates.as_mut().map(|s| &mut s.form)
     }
 
-    pub fn date_form_with_result(&mut self) -> Option<(&mut DateForm, &mut DateResults)> {
-        Some(self.dates.as_mut()?.parts(DateForm::recompute_dates))
+    pub fn date_form_with_result(&mut self) -> Option<(&DateForm, &DateResults)> {
+        Some(self.dates.as_mut()?.parts(DateForm::recompute_dates, false))
     }
 
     pub fn sheet(&self) -> Option<&SheetForm> {
@@ -395,13 +399,18 @@ impl Session {
     }
 
     pub fn sheet_mut(&mut self) -> Option<&mut SheetForm> {
-        self.sheet.as_mut().map(Cached::edit)
+        self.sheet.as_mut().map(|s| &mut s.form)
     }
 
     pub fn sheet_with_result(
         &mut self,
-    ) -> Option<(&mut SheetForm, &mut Result<CalcNum, CalcError>)> {
-        Some(self.sheet.as_mut()?.parts(SheetForm::recompute_value))
+        force: bool,
+    ) -> Option<(&SheetForm, &Result<CalcNum, CalcError>)> {
+        Some(
+            self.sheet
+                .as_mut()?
+                .parts(SheetForm::recompute_value, force),
+        )
     }
 
     pub fn memory_active(&self) -> bool {
@@ -1360,6 +1369,12 @@ mod tests {
             assert_eq!(s.display_result().as_deref(), Ok("3"));
         }
         let mut s = Session::new();
+        s.set_mode(Mode::Scientific);
+        s.paste("10000");
+        s.apply(TenPow);
+        assert_eq!(s.display_result(), Err(CalcError::Overflow));
+        assert_eq!(s.apply(Copy), Effect::Copy("Overflow".into()));
+        s.set_mode(Mode::Standard);
         s.apply(ToggleGrouping);
         s.paste("1234");
         assert_eq!(s.display_result().as_deref(), Ok("1,234"));
@@ -1419,6 +1434,31 @@ mod tests {
         );
         assert_eq!(session.display(), "2");
         assert_eq!(session.history().len(), 1);
+    }
+
+    #[test]
+    fn legacy_edits_refresh_typed_results_only_on_change() {
+        let mut s = Session::new();
+        s.apply(Command::SetPanel(Panel::Units));
+        let f = s.unit_form_mut().unwrap();
+        f.input = "abc".into();
+        f.recompute();
+        let (f, r) = s.unit_form_with_result().unwrap();
+        assert_eq!(f.output, "Invalid input");
+        assert_eq!(*r, Some(Err(CalcError::InvalidInput)));
+        s.apply(Command::SetPanel(Panel::Date));
+        s.date_form_mut().unwrap().to_day = "99".into();
+        assert!(s.date_form_with_result().unwrap().1.difference.is_err());
+        s.apply(Command::SetPanel(Panel::Mpg));
+        s.sheet_mut().unwrap().values = vec!["300".into(), "10".into(), "0".into()];
+        assert_eq!(
+            *s.sheet_with_result(false).unwrap().1,
+            Ok(CalcNum::from_i64(30))
+        );
+        s.sheet
+            .as_mut()
+            .unwrap()
+            .parts(|_| panic!("unchanged worksheet recomputed"), false);
     }
 
     #[test]

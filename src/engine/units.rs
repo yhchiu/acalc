@@ -718,6 +718,32 @@ mod tests {
     #[test]
     fn stable_units_and_english_lookup() {
         let mut ids = std::collections::HashSet::new();
+        // UnitId declaration order follows the original conversion tables.
+        let mut expected = 0;
+        for table in [
+            &ANGLE[..],
+            &LENGTH,
+            &AREA,
+            &ENERGY,
+            &POWER,
+            &PRESSURE,
+            &TEMPERATURE,
+            &TIME,
+            &VELOCITY,
+            &VOLUME,
+            &WEIGHT,
+        ] {
+            for unit in table {
+                assert_eq!(unit.id as usize, expected);
+                expected += 1;
+                let key: String = unit
+                    .name
+                    .chars()
+                    .filter(char::is_ascii_alphabetic)
+                    .collect();
+                assert!(key.eq_ignore_ascii_case(&format!("{:?}", unit.id)));
+            }
+        }
         assert_eq!(Category::all().len(), 11);
         for &category in Category::all() {
             for unit in units(category) {

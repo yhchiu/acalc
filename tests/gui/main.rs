@@ -322,6 +322,10 @@ fn release_metrics() {
     if std::env::var_os("ACALC_MEASURE").is_none() {
         return;
     }
+    assert!(
+        std::env::var_os("ACALC_TEST_BINARY").is_some(),
+        "Set ACALC_TEST_BINARY to the packaged release"
+    );
     let profile = Profile::new("metrics");
     for sample in 0..=7 {
         let start = Instant::now();
