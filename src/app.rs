@@ -42,6 +42,7 @@ pub struct CalculatorApp {
     path: Option<std::path::PathBuf>,
     save_failed: bool,
     editing_panel: bool,
+    compact_menu: bool,
     about: bool,
 }
 
@@ -127,6 +128,7 @@ impl CalculatorApp {
             first_frame: true,
             laid_out: None,
             editing_panel: false,
+            compact_menu: false,
             about: false,
         }
     }
@@ -370,6 +372,10 @@ impl CalculatorApp {
         let m = self.text.menu;
         egui::menu::bar(ui, |ui| {
             let compact = menu_width(ui, m, self.typo.font(Role::Menu)) > ui.available_width();
+            if self.compact_menu != compact {
+                egui::menu::BarState::default().store(ui.ctx(), ui.id());
+                self.compact_menu = compact;
+            }
             let first = if compact { m.combined } else { m.view };
             egui::menu::menu_custom_button(ui, egui::Button::new(first), |ui| {
                 self.popup(ui, |app, ui| {
@@ -481,6 +487,7 @@ impl CalculatorApp {
 
     fn pad(&self) -> Pad {
         Pad {
+            mode: self.session.mode(),
             typo: self.typo,
             scale: self.key_scale,
         }
@@ -1269,6 +1276,7 @@ fn key_style(kind: Kind) -> theme::KeyStyle {
 
 #[derive(Clone, Copy)]
 struct Pad {
+    mode: Mode,
     typo: Typography,
     scale: f32,
 }
@@ -1286,7 +1294,7 @@ impl Pad {
     /// One keypad key painted into `rect`. Returns true when clicked.
     fn key(self, ui: &mut egui::Ui, rect: Rect, label: &str, kind: Kind, enabled: bool) -> bool {
         // The grid emits every cell in a fixed order, even when disabled.
-        let id = ui.auto_id_with("key");
+        let id = ui.auto_id_with(("key", self.mode as u8));
         ui.skip_ahead_auto_ids(1);
         let sense = if enabled {
             Sense::click()
@@ -1369,7 +1377,7 @@ fn segment_track(ui: &egui::Ui, rect: Rect) {
 impl Pad {
     /// One option of a segmented selector. Returns true when clicked.
     fn choice(self, ui: &mut egui::Ui, rect: Rect, label: &str, selected: bool) -> bool {
-        let id = ui.auto_id_with("choice");
+        let id = ui.auto_id_with(("choice", self.mode as u8));
         ui.skip_ahead_auto_ids(1);
         let response = ui.interact(rect, id, Sense::click());
         let painter = ui.painter();
@@ -1864,6 +1872,91 @@ mod data_tests {
                 assert_eq!(has(label), width >= threshold);
             }
         }
+        let mut render = |w, events| {
+            ctx.run(
+                egui::RawInput {
+                    screen_rect: Some(Rect::from_min_size(egui::Pos2::ZERO, vec2(w, 400.))),
+                    events,
+                    ..Default::default()
+                },
+                |ctx| app.show(ctx),
+            )
+        };
+        let wide = render(320., vec![]);
+        let pos = wide
+            .shapes
+            .iter()
+            .find_map(|s| match &s.shape {
+                egui::Shape::Text(t) if t.galley.text() == "Bearbeiten" => {
+                    Some(t.pos + t.galley.size() * 0.5)
+                }
+                _ => None,
+            })
+            .unwrap();
+        let button = |pressed| egui::Event::PointerButton {
+            pos,
+            pressed,
+            button: egui::PointerButton::Primary,
+            modifiers: egui::Modifiers::NONE,
+        };
+        render(320., vec![egui::Event::PointerMoved(pos), button(true)]);
+        render(320., vec![button(false)]);
+        let open = |out: egui::FullOutput| {
+            out.shapes
+                .iter()
+                .any(|s| matches!(&s.shape,egui::Shape::Text(t) if t.galley.text()=="Ctrl+C"))
+        };
+        assert!(open(render(320., vec![])));
+        render(218., vec![]);
+        assert!(!open(render(320., vec![])));
+    }
+
+    #[test]
+    fn a_pointer_release_cannot_activate_a_different_mode() {
+        let ctx = egui::Context::default();
+        let mut app = CalculatorApp::new(
+            &ctx,
+            Session::new(),
+            Instant::now(),
+            Typography::initial(Appearance::default()),
+        );
+        let pos = frame(&ctx, &mut app, vec![])
+            .shapes
+            .into_iter()
+            .find_map(|s| match s.shape {
+                egui::Shape::Text(t) if t.galley.text() == "CE" => {
+                    Some(t.pos + t.galley.size() * 0.5)
+                }
+                _ => None,
+            })
+            .unwrap();
+        let pointer = |pressed| egui::Event::PointerButton {
+            pos,
+            button: egui::PointerButton::Primary,
+            pressed,
+            modifiers: egui::Modifiers::NONE,
+        };
+        frame(
+            &ctx,
+            &mut app,
+            vec![egui::Event::PointerMoved(pos), pointer(true)],
+        );
+        frame(
+            &ctx,
+            &mut app,
+            vec![
+                egui::Event::Key {
+                    key: egui::Key::Num2,
+                    physical_key: None,
+                    pressed: true,
+                    repeat: false,
+                    modifiers: egui::Modifiers::ALT,
+                },
+                pointer(false),
+            ],
+        );
+        assert_eq!(app.session.mode(), Mode::Scientific);
+        assert_eq!(app.session.display(), "0");
     }
 
     #[test]
