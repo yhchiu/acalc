@@ -9,15 +9,14 @@ use acalc::engine::{
 
 mod en;
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Locale {
-    En,
-}
+mod language;
+pub use language::{Language, Locale};
 
 impl Locale {
     pub fn text(self) -> &'static Catalog {
         match self {
             Self::En => &en::TEXT,
+            Self::ZhTw | Self::ZhCn | Self::Ja | Self::Ko => &en::TEXT,
         }
     }
 }

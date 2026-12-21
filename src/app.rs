@@ -16,8 +16,9 @@ use acalc::engine::statistics::Stat;
 use acalc::engine::trig::AngleMode;
 use acalc::engine::units::{self, Category};
 
-use crate::appearance::Appearance;
+use crate::appearance::{Appearance, Preferences};
 use crate::appearance_ui::Action;
+use crate::i18n::Language;
 use crate::layout::{self, Grid};
 use crate::theme;
 use crate::typography::{Role, Typography};
@@ -37,6 +38,8 @@ pub struct CalculatorApp {
     display: crate::display::Display,
     typo: Typography,
     draft: Option<Appearance>,
+    language: Language,
+    path: Option<std::path::PathBuf>,
     save_failed: bool,
     editing_panel: bool,
     about: bool,
@@ -117,6 +120,8 @@ impl CalculatorApp {
             key_scale: 1.,
             display: Default::default(),
             draft: None,
+            language: Language::Auto,
+            path: None,
             save_failed: false,
             started,
             first_frame: true,
@@ -124,6 +129,21 @@ impl CalculatorApp {
             editing_panel: false,
             about: false,
         }
+    }
+
+    pub fn with_language(mut self, language: Language) -> Self {
+        self.language = language;
+        self.path = crate::appearance::config_path();
+        self
+    }
+
+    fn save(&mut self) {
+        self.save_failed = Preferences {
+            appearance: self.typo.prefs,
+            language: self.language,
+        }
+        .save(self.path.as_deref())
+        .is_err();
     }
 
     fn trace_first_frame(&mut self) {
@@ -282,7 +302,7 @@ impl CalculatorApp {
                 Action::Editing => return,
                 Action::Apply if *draft != self.typo.prefs => {
                     self.typo.prefs = *draft;
-                    self.save_failed = self.typo.prefs.save().is_err();
+                    self.save();
                     self.sync_window(ctx);
                 }
                 Action::Cancel | Action::Apply => {}
@@ -294,7 +314,7 @@ impl CalculatorApp {
         }
         if let Some(zoom) = self.typo.prefs.zoom_shortcut(ctx) {
             self.typo.prefs.zoom = zoom;
-            self.save_failed = self.typo.prefs.save().is_err();
+            self.save();
         }
         self.handle_input(ctx);
         self.editing_panel = false;
@@ -1730,6 +1750,70 @@ mod data_tests {
             },
             |ctx| app.show(ctx),
         )
+    }
+
+    #[test]
+    fn cancel_zoom_and_reset_preserve_the_language_choice() {
+        use std::fs;
+        let dir = std::env::temp_dir().join(format!("acalc-zoom-lang-{}", std::process::id()));
+        let path = dir.join("appearance.ini");
+        let ctx = egui::Context::default();
+        let typo = Typography::initial(Appearance {
+            zoom: 125,
+            monospace: true,
+            ..Default::default()
+        });
+        let mut app = CalculatorApp::new(&ctx, Session::new(), Instant::now(), typo);
+        app.path = Some(path.clone());
+        app.language = Language::Manual(crate::i18n::Locale::Ja);
+        app.draft = Some(Appearance::default());
+        let key = |key, modifiers| egui::Event::Key {
+            key,
+            physical_key: None,
+            modifiers,
+            pressed: true,
+            repeat: false,
+        };
+        frame(
+            &ctx,
+            &mut app,
+            vec![key(egui::Key::Escape, egui::Modifiers::NONE)],
+        );
+        assert!(app.draft.is_none() && !path.exists());
+        frame(
+            &ctx,
+            &mut app,
+            vec![key(egui::Key::Num0, egui::Modifiers::COMMAND)],
+        );
+        let saved = fs::read_to_string(&path).unwrap();
+        assert!(saved.contains("zoom=100\nlanguage=ja"));
+        app.draft = Some(app.typo.prefs);
+        let out = frame(&ctx, &mut app, vec![]);
+        let pos = out
+            .shapes
+            .iter()
+            .find_map(|s| match &s.shape {
+                egui::Shape::Text(t) if t.galley.text() == "Reset" => {
+                    Some(t.pos + t.galley.size() * 0.5)
+                }
+                _ => None,
+            })
+            .unwrap();
+        let click = |pressed| egui::Event::PointerButton {
+            pos,
+            pressed,
+            button: egui::PointerButton::Primary,
+            modifiers: egui::Modifiers::NONE,
+        };
+        frame(
+            &ctx,
+            &mut app,
+            vec![egui::Event::PointerMoved(pos), click(true)],
+        );
+        frame(&ctx, &mut app, vec![click(false)]);
+        let saved = fs::read_to_string(&path).unwrap();
+        assert!(saved.contains("font=default") && saved.contains("language=ja"));
+        fs::remove_dir_all(dir).unwrap();
     }
 
     #[test]

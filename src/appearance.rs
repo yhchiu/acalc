@@ -1,5 +1,6 @@
 //! Per-user display preferences. No window state or calculation data is saved.
 
+use crate::i18n::Language;
 use std::fs::{self, File};
 use std::io::{self, Read, Write};
 use std::path::{Path, PathBuf};
@@ -41,11 +42,16 @@ pub(crate) fn config_root() -> Option<PathBuf> {
     Some(root)
 }
 
-fn config_path() -> Option<PathBuf> {
+pub fn config_path() -> Option<PathBuf> {
     Some(config_root()?.join("acalc").join("appearance.ini"))
 }
 
-impl Appearance {
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Preferences {
+    pub appearance: Appearance,
+    pub language: Language,
+}
+impl Preferences {
     pub fn load() -> Self {
         config_path()
             .and_then(|p| Self::read(&p).ok())
@@ -62,24 +68,25 @@ impl Appearance {
             };
             let value = value.trim();
             match (key.trim(), value.parse::<u16>()) {
-                ("font", _) => prefs.monospace = value == "monospace",
-                ("keys", Ok(n)) if FONT_RANGE.contains(&n) => prefs.keys = n,
-                ("result", Ok(n)) if FONT_RANGE.contains(&n) => prefs.result = n,
-                ("zoom", Ok(n)) if ZOOM_LEVELS.contains(&n) => prefs.zoom = n,
+                ("language", _) => prefs.language = Language::parse(value),
+                ("font", _) => prefs.appearance.monospace = value == "monospace",
+                ("keys", Ok(n)) if FONT_RANGE.contains(&n) => prefs.appearance.keys = n,
+                ("result", Ok(n)) if FONT_RANGE.contains(&n) => prefs.appearance.result = n,
+                ("zoom", Ok(n)) if ZOOM_LEVELS.contains(&n) => prefs.appearance.zoom = n,
                 _ => {}
             }
         }
         Ok(prefs)
     }
 
-    pub fn save(&self) -> io::Result<()> {
-        let path = config_path().ok_or_else(|| io::Error::other("No configuration directory"))?;
-        self.write(&path)
+    pub fn save(&self, path: Option<&Path>) -> io::Result<()> {
+        let path = path.ok_or_else(|| io::Error::other("No configuration directory"))?;
+        self.write(path)
     }
 
     fn write(&self, path: &Path) -> io::Result<()> {
         fs::create_dir_all(path.parent().unwrap())?;
-        let font = if self.monospace {
+        let font = if self.appearance.monospace {
             "monospace"
         } else {
             "default"
@@ -90,8 +97,11 @@ impl Appearance {
         let mut file = File::create_new(&tmp)?;
         let result = writeln!(
             file,
-            "font={font}\nkeys={}\nresult={}\nzoom={}",
-            self.keys, self.result, self.zoom
+            "font={font}\nkeys={}\nresult={}\nzoom={}\nlanguage={}",
+            self.appearance.keys,
+            self.appearance.result,
+            self.appearance.zoom,
+            self.language.code()
         );
         drop(file);
         let result = result.and_then(|_| fs::rename(&tmp, path));
@@ -107,32 +117,48 @@ mod tests {
     use super::*;
 
     #[test]
-    fn saves_only_appearance_and_recovers_from_invalid_values() {
+    fn saves_full_preferences_and_recovers_from_invalid_values() {
         let dir = std::env::temp_dir().join(format!("acalc-settings-{}", std::process::id()));
         fs::create_dir(&dir).unwrap();
         let path = dir.join("acalc").join("appearance.ini");
-        assert!(Appearance::read(&path).is_err());
-        let mut prefs = Appearance {
-            monospace: true,
-            keys: 80,
-            result: 150,
-            zoom: 100,
+        assert!(Preferences::read(&path).is_err());
+        let mut prefs = Preferences {
+            language: Language::Auto,
+            appearance: Appearance {
+                monospace: true,
+                keys: 80,
+                result: 150,
+                zoom: 100,
+            },
         };
-        for zoom in ZOOM_LEVELS {
-            prefs.zoom = zoom;
-            prefs.write(&path).unwrap();
-            assert_eq!(fs::read_to_string(&path).unwrap().lines().count(), 4);
-            assert_eq!(Appearance::read(&path).unwrap(), prefs);
+        assert!(prefs.save(None).is_err());
+        fs::create_dir_all(path.parent().unwrap()).unwrap();
+        let old = "font=monospace\nkeys=80\nresult=150\nzoom=100\n";
+        fs::write(&path, old).unwrap();
+        assert_eq!(Preferences::read(&path).unwrap(), prefs);
+        assert_eq!(fs::read_to_string(&path).unwrap(), old);
+        assert!(prefs.save(Some(&path.join("denied"))).is_err());
+        assert_eq!(fs::read_to_string(&path).unwrap(), old);
+        for language in
+            std::iter::once(Language::Auto).chain(crate::i18n::Locale::ALL.map(Language::Manual))
+        {
+            prefs.language = language;
+            for zoom in ZOOM_LEVELS {
+                prefs.appearance.zoom = zoom;
+                prefs.write(&path).unwrap();
+                assert_eq!(fs::read_to_string(&path).unwrap().lines().count(), 5);
+                assert_eq!(Preferences::read(&path).unwrap(), prefs);
+            }
         }
         fs::write(
             &path,
-            "font=unknown\nkeys=79\nresult=151\nzoom=110\nbad line",
+            "font=unknown\nkeys=79\nresult=151\nzoom=110\nbad line\nlanguage=zh",
         )
         .unwrap();
-        assert_eq!(Appearance::read(&path).unwrap(), Appearance::default());
+        assert_eq!(Preferences::read(&path).unwrap(), Preferences::default());
         fs::write(&path, "keys = 115\nresult=invalid\nzoom=200\nignored=1").unwrap();
         assert_eq!(
-            Appearance::read(&path).unwrap(),
+            Preferences::read(&path).unwrap().appearance,
             Appearance {
                 keys: 115,
                 zoom: 200,

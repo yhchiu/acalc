@@ -31,7 +31,8 @@ fn main() -> eframe::Result<()> {
     let session = acalc::engine::session::Session::new();
     let mode = acalc::engine::keymap::Mode::Standard;
     let panel = acalc::engine::keymap::Panel::None;
-    let appearance = appearance::Appearance::load();
+    let preferences = appearance::Preferences::load();
+    let appearance = preferences.appearance;
     let configure = |scale: f32| {
         let typo = typography::Typography {
             prefs: appearance,
@@ -60,7 +61,8 @@ fn main() -> eframe::Result<()> {
             trace_context(started, "software");
             (
                 viewport,
-                app::CalculatorApp::new(ctx, session, started, typo),
+                app::CalculatorApp::new(ctx, session, started, typo)
+                    .with_language(preferences.language),
             )
         });
     }
@@ -86,12 +88,10 @@ fn main() -> eframe::Result<()> {
         options,
         Box::new(move |cc| {
             trace_context(started, "opengl");
-            Ok(Box::new(app::CalculatorApp::new(
-                &cc.egui_ctx,
-                session,
-                started,
-                typo,
-            )))
+            Ok(Box::new(
+                app::CalculatorApp::new(&cc.egui_ctx, session, started, typo)
+                    .with_language(preferences.language),
+            ))
         }),
     );
     // Even an explicit OpenGL request can fail on an older driver.
