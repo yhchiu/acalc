@@ -1,6 +1,6 @@
 # acalc 多國語系實作計畫
 
-2026 年 12 月 21 日 · 待實作 · 程式基準 `c053153`。依據[多國語系設計評估](../../reports/20261220_localization.md)及[字型選擇與多國語系評估](../../reports/20261219_font-selection-and-localization.md)。
+2026 年 12 月 21 日 · 實作中 · 程式基準 `c053153`。依據[多國語系設計評估](../../reports/20261220_localization.md)及[字型選擇與多國語系評估](../../reports/20261219_font-selection-and-localization.md)。
 
 ## 使用者會看到的改變
 
@@ -32,7 +32,7 @@
 
 | 工單 | 前置 | 交付成果 |
 |---|---|---|
-| [01 建立行為與發行基準](issues/01-baseline.md) | 無 | 可比較的數值、剪貼簿與效能基準 |
+| ✓ [01 建立行為與發行基準](issues/01-baseline.md) | 無 | 可比較的數值、剪貼簿與效能基準 |
 | [02 分離錯誤與顯示文字](issues/02-display-errors.md) | 01 | 四模式及暫時提示保留錯誤型別 |
 | [03 保留表單結果與欄位識別](issues/03-form-data.md) | 02 | 切換時可直接重繪表單 |
 | [04 建立型別化字典並集中英文](issues/04-catalog.md) | 03 | 英文介面與可遍歷的訊息清單 |

@@ -1194,6 +1194,82 @@ fn format_span(span: DateSpan) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn clipboard_and_history_contract() {
+        use Command::*;
+        let mut s = Session::new();
+        for (raw, expected) in [
+            ("1,5", "15"),
+            ("1.5", "1.5"),
+            ("1,234.56", "1234.56"),
+            ("1.234,56", "1.23456"),
+            ("-42", "-42"),
+            ("1.23e-7", "1.23e-7"),
+        ] {
+            s.paste(raw);
+            assert_eq!(s.display(), expected);
+            assert_eq!(s.apply(Copy), Effect::Copy(expected.into()));
+        }
+        s.paste("abc");
+        assert_eq!(s.display(), "Invalid input");
+        assert_eq!(s.apply(Copy), Effect::Copy("1.23e-7".into()));
+        press(&mut s, &[Clear, Dot]);
+        assert_eq!(s.apply(Copy), Effect::Copy("0.".into()));
+        press(&mut s, &[Clear, Digit(1), Div, Digit(0), Equals]);
+        assert_eq!(s.apply(Copy), Effect::Copy("Cannot divide by zero".into()));
+
+        for mode in [
+            Mode::Standard,
+            Mode::Scientific,
+            Mode::Programmer,
+            Mode::Statistics,
+        ] {
+            let mut s = Session::new();
+            s.set_mode(mode);
+            let (lhs, rhs, result) = if mode == Mode::Programmer {
+                s.apply(Hex);
+                ("A", "1", "B")
+            } else {
+                ("12", "30", "42")
+            };
+            s.paste(lhs);
+            s.apply(Add);
+            s.paste(rhs);
+            s.apply(Equals);
+            let end = if matches!(mode, Mode::Scientific | Mode::Programmer) {
+                "="
+            } else {
+                " ="
+            };
+            assert_eq!(s.expression(), format!("{lhs} + {rhs}{end}"), "{mode:?}");
+            assert_eq!(s.display(), result);
+            if mode == Mode::Programmer {
+                assert!(s.history().is_empty());
+                assert_eq!(s.apply(Copy), Effect::Copy(result.into()));
+                // Programmer reads existing history in the selected base.
+                press(
+                    &mut s,
+                    &[
+                        SetMode(Mode::Standard),
+                        Digit(1),
+                        Digit(0),
+                        Equals,
+                        SetMode(Mode::Programmer),
+                        Hex,
+                    ],
+                );
+                s.recall(0);
+                assert_eq!(s.display(), "10");
+                s.apply(Dec);
+                assert_eq!(s.apply(Copy), Effect::Copy("16".into()));
+                continue;
+            }
+            assert_eq!(s.history()[0].result_text, result);
+            s.apply(Clear);
+            s.recall(0);
+            assert_eq!(s.apply(Copy), Effect::Copy(result.into()));
+        }
+    }
 
     fn press(session: &mut Session, commands: &[Command]) {
         for command in commands {

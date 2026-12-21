@@ -60,7 +60,12 @@ impl App {
             if let Some(value) = result {
                 return value;
             }
-            std::thread::sleep(Duration::from_millis(50));
+            let interval = if std::env::var_os("ACALC_MEASURE").is_some() {
+                1
+            } else {
+                50
+            };
+            std::thread::sleep(Duration::from_millis(interval));
         }
     }
 
@@ -306,4 +311,36 @@ fn release_picks_up_desktop_sizes_only_on_restart() {
     assert!(larger.height() > menu.height());
     app.close(&window);
     assert!(!profile.0.join("acalc/appearance.ini").exists());
+}
+
+/// Opt in on an isolated X11 desktop. Report time to capture the first
+/// frame that passes the keypad check, excluding the check itself.
+#[cfg(target_os = "linux")]
+#[test]
+#[ignore = "requires Xvfb and a packaged release"]
+fn release_metrics() {
+    if std::env::var_os("ACALC_MEASURE").is_none() {
+        return;
+    }
+    let profile = Profile::new("metrics");
+    for sample in 0..=7 {
+        let start = Instant::now();
+        let (mut app, window) = launch(&profile);
+        let elapsed = app.until("painted keypad", 5, || {
+            let image = window.capture()?;
+            let elapsed = start.elapsed();
+            keypad(&image).then_some(elapsed)
+        });
+        std::thread::sleep(Duration::from_secs(1));
+        let status = fs::read_to_string(format!("/proc/{}/status", app.0.id())).unwrap();
+        let rss = status
+            .lines()
+            .find(|line| line.starts_with("VmRSS:"))
+            .unwrap();
+        eprintln!(
+            "sample={sample} ms={:.2} {rss}",
+            elapsed.as_secs_f64() * 1000.
+        );
+        app.close(&window);
+    }
 }
