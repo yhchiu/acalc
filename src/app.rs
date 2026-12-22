@@ -16,7 +16,7 @@ use acalc::engine::statistics::Stat;
 use acalc::engine::trig::AngleMode;
 use acalc::engine::units::{self, Category};
 
-use crate::appearance::{Appearance, Preferences};
+use crate::appearance::{Appearance, CopySettings, Preferences};
 use crate::appearance_ui::Action;
 use crate::i18n::{Language, Locale};
 use crate::layout::{self, Grid};
@@ -95,7 +95,15 @@ fn visuals() -> egui::Visuals {
 impl CalculatorApp {
     #[cfg(test)]
     pub fn new(ctx: &egui::Context, session: Session, started: Instant, typo: Typography) -> Self {
-        let mut app = Self::start(ctx, session, started, typo, Language::Auto, Locale::En);
+        let mut app = Self::start(
+            ctx,
+            session,
+            started,
+            typo,
+            Language::Auto,
+            Locale::En,
+            CopySettings::default(),
+        );
         app.path = None;
         app
     }
@@ -107,6 +115,7 @@ impl CalculatorApp {
         typo: Typography,
         language: Language,
         locale: Locale,
+        copy: CopySettings,
     ) -> Self {
         ctx.set_visuals(visuals());
         ctx.set_fonts(crate::fonts::for_locale(locale));
@@ -139,7 +148,7 @@ impl CalculatorApp {
             typo,
             zoom_pending: false,
             key_scale: 1.,
-            display: Default::default(),
+            display: crate::display::Display::new(copy),
             draft: None,
             language,
             locale,
@@ -176,6 +185,7 @@ impl CalculatorApp {
         self.save_failed = Preferences {
             appearance: self.typo.prefs,
             language: self.language,
+            copy: self.display.copy,
         }
         .save(self.path.as_deref())
         .is_err();
@@ -573,6 +583,14 @@ impl CalculatorApp {
             if let Some(text) = read_clipboard() {
                 self.session.paste(&text);
             }
+            ui.close_menu();
+        }
+        ui.separator();
+        if ui
+            .checkbox(&mut self.display.copy.on_click, m.copy_on_click)
+            .changed()
+        {
+            self.save();
             ui.close_menu();
         }
         ui.separator();

@@ -26,6 +26,7 @@ pub static TEXT: Catalog = Catalog {
         liters: "油耗（L/100 km）",
         copy: "複製",
         paste: "貼上",
+        copy_on_click: "點擊數值複製",
         clear: "清除歷程記錄",
         about: "關於小算盤",
     },
@@ -47,6 +48,8 @@ pub static TEXT: Catalog = Catalog {
         solve: "求解欄位",
         calculate: "計算",
         drag: "拖曳、捲動或使用 ← →、Home 和 End 鍵",
+        click_to_copy: "點擊以複製",
+        copied: "已複製",
     },
     appearance: Settings {
         heading: "外觀",

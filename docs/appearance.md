@@ -33,7 +33,11 @@ Open **View → Appearance…**. The preview updates as you edit. **Apply** save
 
 Press `Ctrl + +` or `Ctrl + -` to change zoom and `Ctrl+0` to restore 100%. Use Command on macOS. On small screens acalc may temporarily reduce zoom to keep all keys visible. This preserves your saved zoom.
 
-When arrows appear beside a long result, drag or scroll over the number, or press Left, Right, Home or End. `Ctrl+C` copies the entire value.
+## Copying values
+
+Click the displayed number to copy the entire value. A brief “✔ Copied” confirms the action. You can turn off **Edit → Copy value on click** and still use `Ctrl+C`.
+
+When arrows appear beside a long result, drag or scroll over the number, or press Left, Right, Home or End. These actions leave the clipboard unchanged.
 
 ## Desktop preferences
 
@@ -43,7 +47,7 @@ macOS and desktops without a usable size default to 14 logical units. Linux allo
 
 ## Settings file
 
-Selecting a language saves it immediately. If saving fails, the selection still works for this session. **Reset** and `Ctrl+0` preserve the language. A missing or unknown `language` means `auto`. Starting the app leaves older four-line files unchanged. An example with all defaults follows.
+Language and copy settings are saved immediately. If saving fails, the selections still work for this session. **Reset** and `Ctrl+0` preserve these settings. Starting the app leaves older files unchanged. Missing or unknown settings use the defaults below.
 
 ```ini
 font=default
@@ -51,6 +55,7 @@ keys=100
 result=100
 zoom=100
 language=auto
+copy_on_click=true
 ```
 
 | System | Location |

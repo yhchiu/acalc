@@ -11,6 +11,7 @@ fn localized(ctx: &egui::Context, typo: Typography, locale: Locale) -> Calculato
         typo,
         Language::Manual(locale),
         locale,
+        CopySettings::default(),
     );
     app.path = None;
     app
@@ -375,7 +376,12 @@ fn worksheet_labels_select_the_same_numeric_inputs() {
     }
 }
 
-fn click_at(ctx: &egui::Context, app: &mut CalculatorApp, min: bool, pos: egui::Pos2) {
+fn click_at(
+    ctx: &egui::Context,
+    app: &mut CalculatorApp,
+    min: bool,
+    pos: egui::Pos2,
+) -> egui::FullOutput {
     let button = |pressed| egui::Event::PointerButton {
         pos,
         pressed,
@@ -384,7 +390,7 @@ fn click_at(ctx: &egui::Context, app: &mut CalculatorApp, min: bool, pos: egui::
     };
     frame(ctx, app, min, vec![egui::Event::PointerMoved(pos)]);
     frame(ctx, app, min, vec![button(true)]);
-    frame(ctx, app, min, vec![button(false)]);
+    frame(ctx, app, min, vec![button(false)])
 }
 
 fn label_rect(out: &egui::FullOutput, label: &str) -> Rect {
@@ -397,6 +403,72 @@ fn label_rect(out: &egui::FullOutput, label: &str) -> Rect {
         "{label} {rect:?} {clip:?}"
     );
     rect
+}
+
+#[test]
+fn click_copies_only_values_and_confirms_briefly_in_each_language() {
+    for locale in Locale::ALL {
+        let ctx = egui::Context::default();
+        let mut app = localized(&ctx, Typography::initial(Appearance::default()), locale);
+        app.session.paste("42");
+        let out = frame(&ctx, &mut app, true, vec![]);
+        let pos = label_rect(&out, "42").center();
+        let hover = frame(&ctx, &mut app, true, vec![egui::Event::PointerMoved(pos)]);
+        assert_eq!(
+            hover.platform_output.cursor_icon,
+            egui::CursorIcon::PointingHand
+        );
+        assert!(hover.platform_output.copied_text.is_empty());
+        let out = click_at(&ctx, &mut app, true, pos);
+        assert_eq!(out.platform_output.copied_text, "42");
+        let confirmation = format!("✔ {}", app.text.panel.copied);
+        label_rect(&out, &confirmation);
+        let later = ctx.run(
+            egui::RawInput {
+                time: Some(ctx.input(|i| i.time) + 1.1),
+                ..Default::default()
+            },
+            |ctx| app.show(ctx),
+        );
+        assert!(!labels(&later).any(|(t, _)| t.galley.text() == confirmation));
+
+        app.session.paste("?");
+        let out = frame(&ctx, &mut app, true, vec![]);
+        let error = (app.text.error)(CalcError::InvalidInput);
+        let pos = label_rect(&out, error).center();
+        let out = click_at(&ctx, &mut app, true, pos);
+        assert!(out.platform_output.copied_text.is_empty());
+        expect(&out, error);
+    }
+}
+
+#[test]
+fn edit_menu_saves_click_preference_and_keeps_manual_copy_available() {
+    let dir = std::env::temp_dir().join(format!("acalc-click-{}", std::process::id()));
+    let path = dir.join("appearance.ini");
+    for locale in Locale::ALL {
+        let ctx = egui::Context::default();
+        let mut app = localized(&ctx, Typography::initial(Appearance::default()), locale);
+        app.path = Some(path.clone());
+        app.session.paste("42");
+        for label in [app.text.menu.edit, app.text.menu.copy_on_click] {
+            let out = frame(&ctx, &mut app, true, vec![]);
+            click_at(&ctx, &mut app, true, label_rect(&out, label).center());
+        }
+        assert!(!app.save_failed);
+        assert!(!Preferences::read(&path).unwrap().copy.on_click);
+        let out = frame(&ctx, &mut app, true, vec![]);
+        let pos = label_rect(&out, "42").center();
+        let out = click_at(&ctx, &mut app, true, pos);
+        assert!(out.platform_output.copied_text.is_empty());
+        assert_ne!(
+            out.platform_output.cursor_icon,
+            egui::CursorIcon::PointingHand
+        );
+        let manual = frame(&ctx, &mut app, true, vec![egui::Event::Copy]);
+        assert_eq!(manual.platform_output.copied_text, "42");
+    }
+    std::fs::remove_dir_all(dir).unwrap();
 }
 
 #[test]
@@ -611,7 +683,8 @@ fn every_directed_language_switch_preserves_the_session() {
                 Preferences::read(&path).unwrap(),
                 Preferences {
                     appearance: typo.prefs,
-                    language: Language::Manual(to)
+                    language: Language::Manual(to),
+                    copy: CopySettings::default(),
                 }
             );
             let s = &mut app.session;

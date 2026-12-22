@@ -26,6 +26,7 @@ pub static TEXT: Catalog = Catalog {
         liters: "Fuel economy (L/100 km)",
         copy: "Copy",
         paste: "Paste",
+        copy_on_click: "Copy value on click",
         clear: "Clear history",
         about: "About Calculator",
     },
@@ -47,6 +48,8 @@ pub static TEXT: Catalog = Catalog {
         solve: "Solve for",
         calculate: "Calculate",
         drag: "Drag, scroll or use ← →, Home and End",
+        click_to_copy: "Click to copy",
+        copied: "Copied",
     },
     appearance: Settings {
         heading: "Appearance",

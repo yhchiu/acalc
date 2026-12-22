@@ -26,6 +26,7 @@ pub static TEXT: Catalog = Catalog {
         liters: "연료 소비량(L/100 km)",
         copy: "복사",
         paste: "붙여넣기",
+        copy_on_click: "값을 클릭하여 복사",
         clear: "기록 지우기",
         about: "계산기 정보",
     },
@@ -47,6 +48,8 @@ pub static TEXT: Catalog = Catalog {
         solve: "계산할 항목",
         calculate: "계산",
         drag: "드래그하거나 스크롤하세요. ← →, Home, End 키도 사용할 수 있습니다.",
+        click_to_copy: "클릭하여 복사",
+        copied: "복사됨",
     },
     appearance: Settings {
         heading: "모양",

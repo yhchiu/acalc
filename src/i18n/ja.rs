@@ -26,6 +26,7 @@ pub static TEXT: Catalog = Catalog {
         liters: "燃料消費量（L/100 km）",
         copy: "コピー",
         paste: "貼り付け",
+        copy_on_click: "数値をクリックしてコピー",
         clear: "履歴の消去",
         about: "電卓について",
     },
@@ -47,6 +48,8 @@ pub static TEXT: Catalog = Catalog {
         solve: "求める項目",
         calculate: "計算",
         drag: "ドラッグ、スクロール、または ← →、Home、End キーで移動",
+        click_to_copy: "クリックしてコピー",
+        copied: "コピーしました",
     },
     appearance: Settings {
         heading: "外観",

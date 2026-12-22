@@ -1,4 +1,4 @@
-//! Per-user display preferences. No window state or calculation data is saved.
+//! Per-user preferences. No window state or calculation data is saved.
 
 use crate::i18n::Language;
 use std::fs::{self, File};
@@ -46,10 +46,22 @@ pub fn config_path() -> Option<PathBuf> {
     Some(config_root()?.join("acalc").join("appearance.ini"))
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct CopySettings {
+    pub on_click: bool,
+}
+
+impl Default for CopySettings {
+    fn default() -> Self {
+        Self { on_click: true }
+    }
+}
+
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Preferences {
     pub appearance: Appearance,
     pub language: Language,
+    pub copy: CopySettings,
 }
 impl Preferences {
     pub fn load() -> Self {
@@ -69,6 +81,11 @@ impl Preferences {
             let value = value.trim();
             match (key.trim(), value.parse::<u16>()) {
                 ("language", _) => prefs.language = Language::parse(value),
+                ("copy_on_click", _) => {
+                    if let Ok(enabled) = value.parse() {
+                        prefs.copy.on_click = enabled;
+                    }
+                }
                 ("font", _) => prefs.appearance.monospace = value == "monospace",
                 ("keys", Ok(n)) if FONT_RANGE.contains(&n) => prefs.appearance.keys = n,
                 ("result", Ok(n)) if FONT_RANGE.contains(&n) => prefs.appearance.result = n,
@@ -97,11 +114,12 @@ impl Preferences {
         let mut file = File::create_new(&tmp)?;
         let result = writeln!(
             file,
-            "font={font}\nkeys={}\nresult={}\nzoom={}\nlanguage={}",
+            "font={font}\nkeys={}\nresult={}\nzoom={}\nlanguage={}\ncopy_on_click={}",
             self.appearance.keys,
             self.appearance.result,
             self.appearance.zoom,
-            self.language.code()
+            self.language.code(),
+            self.copy.on_click
         );
         drop(file);
         let result = result.and_then(|_| fs::rename(&tmp, path));
@@ -124,6 +142,7 @@ mod tests {
         assert!(Preferences::read(&path).is_err());
         let mut prefs = Preferences {
             language: Language::Auto,
+            copy: CopySettings { on_click: true },
             appearance: Appearance {
                 monospace: true,
                 keys: 80,
@@ -139,6 +158,7 @@ mod tests {
         assert_eq!(fs::read_to_string(&path).unwrap(), old);
         assert!(prefs.save(Some(&path.join("denied"))).is_err());
         assert_eq!(fs::read_to_string(&path).unwrap(), old);
+        prefs.copy.on_click = false;
         for language in
             std::iter::once(Language::Auto).chain(crate::i18n::Locale::ALL.map(Language::Manual))
         {
@@ -146,13 +166,13 @@ mod tests {
             for zoom in ZOOM_LEVELS {
                 prefs.appearance.zoom = zoom;
                 prefs.write(&path).unwrap();
-                assert_eq!(fs::read_to_string(&path).unwrap().lines().count(), 5);
+                assert_eq!(fs::read_to_string(&path).unwrap().lines().count(), 6);
                 assert_eq!(Preferences::read(&path).unwrap(), prefs);
             }
         }
         fs::write(
             &path,
-            "font=unknown\nkeys=79\nresult=151\nzoom=110\nbad line\nlanguage=zh",
+            "font=unknown\nkeys=79\nresult=151\nzoom=110\nbad line\nlanguage=zh\ncopy_on_click=invalid",
         )
         .unwrap();
         assert_eq!(Preferences::read(&path).unwrap(), Preferences::default());

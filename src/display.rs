@@ -1,14 +1,17 @@
 //! The expression and the value have separate, stable line boxes.
 use crate::{
+    appearance::CopySettings,
     layout, theme,
     typography::{Role, Typography},
 };
 use acalc::engine::session::Session;
 use eframe::egui::{self, vec2, Align2, Galley, Key, Painter, Rect, Sense, Ui};
-use std::sync::Arc;
+use std::{sync::Arc, time::Duration};
 
 #[derive(Default)]
 pub struct Display {
+    pub copy: CopySettings,
+    copied_until: f64,
     previous: String,
     // Distance from the right edge. New input follows the least significant digit.
     offset: f32,
@@ -39,6 +42,13 @@ pub fn fit(
 }
 
 impl Display {
+    pub fn new(copy: CopySettings) -> Self {
+        Self {
+            copy,
+            ..Default::default()
+        }
+    }
+
     pub fn show(
         &mut self,
         ui: &mut Ui,
@@ -60,6 +70,52 @@ impl Display {
         top.set_height(typo.expression_height());
         let mut bottom = inner;
         bottom.min.y = top.bottom() + layout::LINE_GAP;
+        let result = session.display_result();
+        let error = result.is_err();
+        let value = result.unwrap_or_else(|e| (text.error)(e).to_owned());
+        let galley = fit(&painter, typo, &value, bottom.width(), error);
+        let scrollable = galley.size().x > bottom.width();
+        if self.previous != value {
+            self.offset = 0.;
+            self.copied_until = 0.;
+        }
+        self.previous = value;
+
+        // One target lets egui distinguish a click from a drag on long values.
+        let clickable = self.copy.on_click && !error;
+        let target = Align2::RIGHT_CENTER
+            .anchor_size(bottom.right_center(), galley.size())
+            .expand(4.)
+            .intersect(bottom);
+        let sense = Sense {
+            click: clickable,
+            drag: scrollable,
+            focusable: false,
+        };
+        let response = ui.interact(
+            if scrollable { bottom } else { target },
+            ui.id().with("result"),
+            sense,
+        );
+        let now = ui.input(|i| i.time);
+        if clickable && response.clicked_by(egui::PointerButton::Primary) {
+            ui.ctx().copy_text(self.previous.clone());
+            self.copied_until = now + 1.;
+        }
+        let copied = self.copied_until > now;
+        if clickable && response.hovered() {
+            ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
+        }
+        if !copied && (clickable || scrollable) {
+            response.clone().on_hover_ui(|ui| {
+                if clickable {
+                    ui.label(text.panel.click_to_copy);
+                }
+                if scrollable {
+                    ui.label(text.panel.drag);
+                }
+            });
+        }
         if session.memory_active() {
             let marker = painter.text(
                 top.left_center(),
@@ -69,6 +125,18 @@ impl Display {
                 theme::MEMORY_TEXT,
             );
             top.min.x = marker.right() + 6.;
+        }
+        if copied {
+            let marker = painter.text(
+                top.left_center(),
+                Align2::LEFT_CENTER,
+                format!("✔ {}", text.panel.copied),
+                typo.font(Role::Caption),
+                theme::ACCENT,
+            );
+            top.min.x = marker.right() + 6.;
+            ui.ctx()
+                .request_repaint_after(Duration::from_secs_f64(self.copied_until - now));
         }
         let expr = session.expression();
         if !expr.is_empty() {
@@ -89,19 +157,10 @@ impl Display {
                 .with_clip_rect(top)
                 .galley(pos, galley, theme::EXPR_TEXT);
         }
-        let result = session.display_result();
-        let error = result.is_err();
-        let value = result.unwrap_or_else(|e| (text.error)(e).to_owned());
-        let galley = fit(&painter, typo, &value, bottom.width(), error);
-        if self.previous != value || galley.size().x <= bottom.width() {
-            self.offset = 0.;
-        }
-        self.previous = value;
-        if galley.size().x > bottom.width() {
+        if scrollable {
             let hint = typo.font(Role::Body);
             let view = bottom.shrink2(vec2((hint.size + 4.).min(bottom.width() * 0.2), 0.));
             let limit = galley.size().x - view.width();
-            let response = ui.interact(bottom, ui.id().with("scroll_result"), Sense::drag());
             self.offset += response.drag_delta().x;
             ui.input(|input| {
                 if response.hovered() {
@@ -141,8 +200,9 @@ impl Display {
                     theme::ACCENT,
                 );
             }
-            response.on_hover_text(text.panel.drag);
             bottom = view;
+        } else {
+            self.offset = 0.;
         }
         let pos = Align2::RIGHT_CENTER
             .anchor_size(bottom.right_center(), galley.size())
@@ -325,16 +385,23 @@ mod tests {
         assert!(has(&right, "→") && has(&right, "←"));
         assert!(!has(&frame(vec![key(Key::End)]), "→"));
         let pos = egui::pos2(120., 100.);
-        let button = |pressed| egui::Event::PointerButton {
+        let button = |pos, pressed| egui::Event::PointerButton {
             pos,
             button: egui::PointerButton::Primary,
             pressed,
             modifiers: egui::Modifiers::NONE,
         };
-        frame(vec![egui::Event::PointerMoved(pos), button(true)]);
-        let drag = frame(vec![egui::Event::PointerMoved(pos + vec2(75., 0.))]);
+        frame(vec![egui::Event::PointerMoved(pos), button(pos, true)]);
+        let moved = pos + vec2(75., 0.);
+        let drag = frame(vec![egui::Event::PointerMoved(moved)]);
         assert!(has(&drag, "→"));
-        let clear = frame(vec![button(false), key(Key::Escape)]);
+        assert!(drag.platform_output.copied_text.is_empty());
+        let release = frame(vec![button(moved, false)]);
+        assert!(release.platform_output.copied_text.is_empty());
+        frame(vec![button(moved, true)]);
+        let click = frame(vec![button(moved, false)]);
+        assert_eq!(click.platform_output.copied_text, "1".repeat(64));
+        let clear = frame(vec![key(Key::Escape)]);
         assert!(!has(&clear, "←") && !has(&clear, "→"));
     }
 }

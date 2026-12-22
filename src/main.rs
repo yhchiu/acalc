@@ -65,7 +65,15 @@ fn main() -> eframe::Result<()> {
             trace_context(started, "software");
             (
                 viewport,
-                app::CalculatorApp::start(ctx, session, started, typo, language, locale),
+                app::CalculatorApp::start(
+                    ctx,
+                    session,
+                    started,
+                    typo,
+                    language,
+                    locale,
+                    preferences.copy,
+                ),
             )
         });
     }
@@ -98,6 +106,7 @@ fn main() -> eframe::Result<()> {
                 typo,
                 language,
                 locale,
+                preferences.copy,
             )))
         }),
     );
