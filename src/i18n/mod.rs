@@ -58,7 +58,7 @@ macro_rules! catalog {
     }
 }
 catalog! {
-    menu: Menu { title, combined, language, automatic, view, edit, help, standard, scientific, programmer, statistics, appearance, history, grouping, basic, units, date, sheets, mortgage, lease, mpg, liters, copy, paste, copy_on_click, copy_on_equals, clear, about },
+    menu: Menu { title, combined, language, automatic, view, edit, help, standard, scientific, programmer, statistics, appearance, always_on_top, history, grouping, basic, units, date, sheets, mortgage, lease, mpg, liters, copy, paste, copy_on_click, copy_on_equals, clear, about },
     panel: PanelText { degrees, radians, grads, add, empty, unit_from, unit_to, value, date_from, date_to, shift, years, months, days, solve, calculate, drag, click_to_copy, copied },
     appearance: Settings { heading, default, mono, keys, result, interface, reset, apply, cancel, failed },
     about: About { description, precedence, fonts, ok },

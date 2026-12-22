@@ -448,7 +448,7 @@ fn release_switch_during_calculation() {
     let path = dir.join("appearance.ini");
     fs::write(
         &path,
-        "zoom=125\nlanguage=en\ncopy_on_click=false\ncopy_on_equals=true\n",
+        "zoom=125\nlanguage=en\ncopy_on_click=false\ncopy_on_equals=true\nalways_on_top=true\n",
     )
     .unwrap();
     let (mut app, window) = launch_as(&profile, "C", Some("Calculator"));
@@ -470,6 +470,7 @@ fn release_switch_during_calculation() {
     let saved = fs::read_to_string(&path).unwrap();
     assert!(saved.contains("zoom=125\nlanguage=ja"));
     assert!(saved.contains("copy_on_click=false\ncopy_on_equals=true"));
+    assert!(saved.lines().any(|line| line == "always_on_top=true"));
     let constrained = near_screen_limit(&image, window.screen());
     window.reset_zoom();
     let initial = app.until("reset keeping Japanese", 5, || {
@@ -484,6 +485,9 @@ fn release_switch_during_calculation() {
     // The saved preference must still copy on '=' without a Ctrl+C event.
     window.finish_sum();
     check_answer_and_programmer(app, &window, initial);
+    // Native Wayland must also keep the preference for the next X11 session.
+    let saved = fs::read_to_string(&path).unwrap();
+    assert!(saved.lines().any(|line| line == "always_on_top=true"));
     let (app, window) = launch_as(&profile, "C", Some("電卓"));
     app.close(&window);
 }

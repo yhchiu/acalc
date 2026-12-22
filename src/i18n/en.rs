@@ -14,6 +14,7 @@ pub static TEXT: Catalog = Catalog {
         programmer: "Programmer",
         statistics: "Statistics",
         appearance: "Appearance…",
+        always_on_top: "Always on top",
         history: "History",
         grouping: "Digit grouping",
         basic: "Basic",

@@ -8,10 +8,14 @@ fn localized(ctx: &egui::Context, typo: Typography, locale: Locale) -> Calculato
         ctx,
         Session::new(),
         Instant::now(),
-        typo,
-        Language::Manual(locale),
+        typo.desktop,
+        Preferences {
+            appearance: typo.prefs,
+            language: Language::Manual(locale),
+            ..Default::default()
+        },
         locale,
-        CopySettings::default(),
+        true,
     );
     app.path = None;
     app
@@ -443,6 +447,79 @@ fn click_copies_only_values_and_confirms_briefly_in_each_language() {
 }
 
 #[test]
+fn view_menu_changes_window_level_once_and_preserves_the_calculation() {
+    let dir = std::env::temp_dir().join(format!("acalc-top-{}", std::process::id()));
+    let path = dir.join("appearance.ini");
+    for locale in Locale::ALL {
+        let ctx = egui::Context::default();
+        let mut app = localized(&ctx, Typography::initial(Appearance::default()), locale);
+        app.path = Some(path.clone());
+        app.session.paste("12");
+        app.session.apply(Command::Add);
+        let m = app.text.menu;
+        for level in [WindowLevel::AlwaysOnTop, WindowLevel::Normal] {
+            let out = frame(&ctx, &mut app, true, vec![]);
+            assert!(window_levels(&out).is_empty());
+            click_at(&ctx, &mut app, true, label_rect(&out, m.view).center());
+            let out = frame(&ctx, &mut app, true, vec![]);
+            let pos = label_rect(&out, m.always_on_top).center();
+            let out = click_at(&ctx, &mut app, true, pos);
+            assert_eq!(window_levels(&out), [level]);
+            let saved = Preferences::read(&path).unwrap();
+            assert_eq!(saved.always_on_top, level == WindowLevel::AlwaysOnTop);
+            assert_eq!(saved.language, Language::Manual(locale));
+        }
+        app.session.paste("30");
+        app.session.apply(Command::Equals);
+        assert_eq!(app.session.display(), "42");
+    }
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+fn window_levels(out: &egui::FullOutput) -> Vec<WindowLevel> {
+    out.viewport_output[&egui::ViewportId::ROOT]
+        .commands
+        .iter()
+        .filter_map(|command| match command {
+            ViewportCommand::WindowLevel(level) => Some(*level),
+            _ => None,
+        })
+        .collect()
+}
+
+#[test]
+fn restores_the_saved_level_once_only_on_supported_desktops() {
+    for supported in [true, false] {
+        let ctx = egui::Context::default();
+        let mut app = CalculatorApp::start(
+            &ctx,
+            Session::new(),
+            Instant::now(),
+            Desktop::resolve(None, None),
+            Preferences {
+                always_on_top: true,
+                ..Default::default()
+            },
+            Locale::En,
+            supported,
+        );
+        let out = frame(&ctx, &mut app, false, vec![]);
+        assert_eq!(
+            window_levels(&out),
+            supported.then_some(WindowLevel::AlwaysOnTop).as_slice()
+        );
+        click_at(&ctx, &mut app, false, label_rect(&out, "View").center());
+        let out = frame(&ctx, &mut app, false, vec![]);
+        assert!(window_levels(&out).is_empty());
+        assert_eq!(
+            labels(&out).any(|(t, _)| t.galley.text() == "Always on top"),
+            supported
+        );
+        assert!(app.always_on_top);
+    }
+}
+
+#[test]
 fn edit_menu_saves_independent_copy_settings_and_keeps_manual_copy_available() {
     let dir = std::env::temp_dir().join(format!("acalc-click-{}", std::process::id()));
     let path = dir.join("appearance.ini");
@@ -695,7 +772,7 @@ fn every_directed_language_switch_preserves_the_session() {
                 Preferences {
                     appearance: typo.prefs,
                     language: Language::Manual(to),
-                    copy: CopySettings::default(),
+                    ..Default::default()
                 }
             );
             let s = &mut app.session;

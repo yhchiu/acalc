@@ -4,7 +4,7 @@ use std::time::Instant;
 
 use eframe::egui::{
     self, pos2, vec2, Align2, ComboBox, FontId, Rect, RichText, ScrollArea, Sense, SidePanel,
-    TextEdit, TopBottomPanel, UiBuilder, ViewportCommand,
+    TextEdit, TopBottomPanel, UiBuilder, ViewportCommand, WindowLevel,
 };
 
 use acalc::engine::format::{format_number, FormatOpts};
@@ -16,12 +16,12 @@ use acalc::engine::statistics::Stat;
 use acalc::engine::trig::AngleMode;
 use acalc::engine::units::{self, Category};
 
-use crate::appearance::{Appearance, CopySettings, Preferences};
+use crate::appearance::{Appearance, Preferences};
 use crate::appearance_ui::Action;
 use crate::i18n::{Language, Locale};
 use crate::layout::{self, Grid};
 use crate::theme;
-use crate::typography::{Role, Typography};
+use crate::typography::{Desktop, Role, Typography};
 
 const DIGIT_LABELS: [&str; 16] = [
     "0", "1", "2", "3", "4", "5", "6", "7", "8", "9", "A", "B", "C", "D", "E", "F",
@@ -35,6 +35,8 @@ pub struct CalculatorApp {
     laid_out: Option<(Mode, Panel, Appearance, Option<egui::Vec2>)>,
     zoom_pending: bool,
     key_scale: f32,
+    supports_always_on_top: bool,
+    always_on_top: bool,
     display: crate::display::Display,
     typo: Typography,
     draft: Option<Appearance>,
@@ -99,10 +101,13 @@ impl CalculatorApp {
             ctx,
             session,
             started,
-            typo,
-            Language::Auto,
+            typo.desktop,
+            Preferences {
+                appearance: typo.prefs,
+                ..Default::default()
+            },
             Locale::En,
-            CopySettings::default(),
+            true,
         );
         app.path = None;
         app
@@ -112,11 +117,15 @@ impl CalculatorApp {
         ctx: &egui::Context,
         session: Session,
         started: Instant,
-        typo: Typography,
-        language: Language,
+        desktop: Desktop,
+        preferences: Preferences,
         locale: Locale,
-        copy: CopySettings,
+        supports_always_on_top: bool,
     ) -> Self {
+        let typo = Typography {
+            desktop,
+            prefs: preferences.appearance,
+        };
         ctx.set_visuals(visuals());
         ctx.set_fonts(crate::fonts::for_locale(locale));
         {
@@ -148,9 +157,11 @@ impl CalculatorApp {
             typo,
             zoom_pending: false,
             key_scale: 1.,
-            display: crate::display::Display::new(copy),
+            supports_always_on_top,
+            always_on_top: preferences.always_on_top,
+            display: crate::display::Display::new(preferences.copy),
             draft: None,
-            language,
+            language: preferences.language,
             locale,
             pending_locale: None,
             menu_active: false,
@@ -186,16 +197,22 @@ impl CalculatorApp {
             appearance: self.typo.prefs,
             language: self.language,
             copy: self.display.copy,
+            always_on_top: self.always_on_top,
         }
         .save(self.path.as_deref())
         .is_err();
     }
 
-    fn trace_first_frame(&mut self) {
+    fn on_first_frame(&mut self, ctx: &egui::Context) {
         if !self.first_frame {
             return;
         }
         self.first_frame = false;
+        // Both renderers show the window before processing these commands.
+        // X11 window managers can ignore level requests before the window maps.
+        if self.supports_always_on_top && self.always_on_top {
+            ctx.send_viewport_cmd(ViewportCommand::WindowLevel(WindowLevel::AlwaysOnTop));
+        }
         if std::env::var_os("ACALC_TRACE_STARTUP").is_some() {
             eprintln!("ACALC_LANGUAGE={}", self.locale.code());
             eprintln!(
@@ -357,7 +374,7 @@ impl eframe::App for CalculatorApp {
 impl CalculatorApp {
     /// Builds one frame. Both the OpenGL and the software renderer call this.
     pub fn show(&mut self, ctx: &egui::Context) {
-        self.trace_first_frame();
+        self.on_first_frame(ctx);
         if let Some(locale) = self.pending_locale.take() {
             self.locale = locale;
             self.text = locale.text();
@@ -551,6 +568,21 @@ impl CalculatorApp {
             self.draft = Some(self.typo.prefs);
             ui.close_menu();
             ui.ctx().request_repaint();
+        }
+        if self.supports_always_on_top
+            && ui
+                .checkbox(&mut self.always_on_top, m.always_on_top)
+                .changed()
+        {
+            let level = if self.always_on_top {
+                WindowLevel::AlwaysOnTop
+            } else {
+                WindowLevel::Normal
+            };
+            ui.ctx()
+                .send_viewport_cmd(ViewportCommand::WindowLevel(level));
+            self.save();
+            ui.close_menu();
         }
         self.panel_item(ui, m.history, "Ctrl+H", Panel::History);
         if menu_item(ui, m.grouping, "", self.session.grouping()) {

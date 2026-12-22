@@ -43,9 +43,9 @@ The script uses the Rust test inventory, NFC checks and a fixed timestamp from t
 
 | Source → subset | Bytes | Original SHA-256 | Subset SHA-256 |
 |---|---:|---|---|
-| TC → [`acalc-zh-TW.otf`](../fonts/acalc-zh-TW.otf) | 54,888 | `dce08bd4fd91aa8aa76ed8fea4b694c2dfb8550f67871e326843212ddbeb88b4` | `a4befbe320cd55babfeef3de807ea30a733dbb8a8499c072564e67186c2fcf04` |
-| SC → [`acalc-zh-CN.otf`](../fonts/acalc-zh-CN.otf) | 47,200 | `2c76254f6fc379fddfce0a7e84fb5385bb135d3e399294f6eeb6680d0365b74b` | `af157bd98121108062621a834672ac0cbfea638d948011b2452129a43ec43000` |
-| JP → [`acalc-ja.otf`](../fonts/acalc-ja.otf) | 42,152 | `68a3fc98800b2a27b371f2fb79991daf3633bd89309d4ffaa6946fd587f375b5` | `30dba2b2ad41018bf5dd0d3bf3f482de64ad547fbe7d9792e45a821917f23bd3` |
+| TC → [`acalc-zh-TW.otf`](../fonts/acalc-zh-TW.otf) | 55,660 | `dce08bd4fd91aa8aa76ed8fea4b694c2dfb8550f67871e326843212ddbeb88b4` | `57bd65d49d90d089c3a8b900a1db63b727c315c39e5aa6abc026fa4233a0238b` |
+| SC → [`acalc-zh-CN.otf`](../fonts/acalc-zh-CN.otf) | 47,648 | `2c76254f6fc379fddfce0a7e84fb5385bb135d3e399294f6eeb6680d0365b74b` | `c2158d44df7f0ec73b6d5111d2adf4f5fdbd76816a9f9f0fe70e468ed6d632e2` |
+| JP → [`acalc-ja.otf`](../fonts/acalc-ja.otf) | 42,640 | `68a3fc98800b2a27b371f2fb79991daf3633bd89309d4ffaa6946fd587f375b5` | `f17bd3d423bf506e02fd299f9ae8ca3f3be567a735470f304428c1803a3e3c80` |
 | KR → [`acalc-ko.otf`](../fonts/acalc-ko.otf) | 25,024 | `6bcb2a0703aa137e874fc2dffa85f6c21ba9a67fa329e81b8c801663af7e992a` | `68fbcc5f8ba934d3f2e1db61f0075b819cbdd23d53a7a20d08a58f01d75acb8b` |
 
 ## Maintain a language

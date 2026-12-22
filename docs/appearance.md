@@ -33,6 +33,12 @@ Open **View → Appearance…**. The preview updates as you edit. **Apply** save
 
 Press `Ctrl + +` or `Ctrl + -` to change zoom and `Ctrl+0` to restore 100%. Use Command on macOS. On small screens acalc may temporarily reduce zoom to keep all keys visible. This preserves your saved zoom.
 
+## Always on top
+
+Choose **View → Always on top** to keep acalc above ordinary windows while you type in another app. This option is off by default. The operating system manages the window order, so acalc needs no timer or extra redraws to stay on top.
+
+The option is available on Windows, macOS and X11 window managers that support it. On native Wayland, acalc hides the option and keeps your saved choice for X11. Your desktop may offer its own window rule.
+
 ## Copying values
 
 Click the displayed number to copy the entire value. A brief “✔ Copied” confirms the action. You can turn off **Edit → Copy value on click** and still use `Ctrl+C`.
@@ -49,7 +55,7 @@ macOS and desktops without a usable size default to 14 logical units. Linux allo
 
 ## Settings file
 
-Language and copy settings are saved immediately. If saving fails, the selections still work for this session. **Reset** and `Ctrl+0` preserve these settings. Starting the app leaves older files unchanged. Missing or unknown settings use the defaults below.
+Language, always on top and copy settings are saved immediately. If saving fails, the selections still work for this session. **Reset** and `Ctrl+0` preserve these settings. Starting the app leaves older files unchanged. Missing or unknown settings use the defaults below.
 
 ```ini
 font=default
@@ -59,6 +65,7 @@ zoom=100
 language=auto
 copy_on_click=true
 copy_on_equals=false
+always_on_top=false
 ```
 
 | System | Location |

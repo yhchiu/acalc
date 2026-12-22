@@ -58,11 +58,11 @@ pub fn relaunch(err: eframe::Error) -> eframe::Result<()> {
 
 /// Runs the calculator with the software renderer.
 pub fn run(
-    make_app: impl FnOnce(&egui::Context) -> (ViewportBuilder, CalculatorApp),
+    make_app: impl FnOnce(&egui::Context, bool) -> (ViewportBuilder, CalculatorApp),
 ) -> eframe::Result<()> {
     let event_loop = EventLoop::new().map_err(eframe::Error::WinitEventLoop)?;
     let ctx = egui::Context::default();
-    let (viewport, app) = make_app(&ctx);
+    let (viewport, app) = make_app(&ctx, crate::desktop::supports_always_on_top(&event_loop));
     let mut runner = Runner {
         ctx,
         app,

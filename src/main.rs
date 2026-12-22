@@ -34,8 +34,7 @@ fn main() -> eframe::Result<()> {
     let panel = acalc::engine::keymap::Panel::None;
     let preferences = appearance::Preferences::load();
     let appearance = preferences.appearance;
-    let language = preferences.language;
-    let locale = language.resolve(system_locale::preferred);
+    let locale = preferences.language.resolve(system_locale::preferred);
     let configure = |scale: f32| {
         let typo = typography::Typography {
             prefs: appearance,
@@ -56,12 +55,12 @@ fn main() -> eframe::Result<()> {
             .with_min_inner_size(minimum * scale)
             .with_resizable(true)
             .with_icon(window_icon());
-        (viewport, typo)
+        (viewport, typo.desktop)
     };
     #[cfg(any(windows, target_os = "linux", feature = "software-render"))]
     if software::requested() {
-        return software::run(|ctx| {
-            let (viewport, typo) = configure(1.);
+        return software::run(|ctx, supports_always_on_top| {
+            let (viewport, desktop) = configure(1.);
             trace_context(started, "software");
             (
                 viewport,
@@ -69,17 +68,17 @@ fn main() -> eframe::Result<()> {
                     ctx,
                     session,
                     started,
-                    typo,
-                    language,
+                    desktop,
+                    preferences,
                     locale,
-                    preferences.copy,
+                    supports_always_on_top,
                 ),
             )
         });
     }
     // eframe creates its native window before the app configures egui's zoom.
     // The software path creates it afterwards and egui-winit scales it for us.
-    let (viewport, typo) = configure(appearance.zoom_factor());
+    let (viewport, desktop) = configure(appearance.zoom_factor());
     let options = eframe::NativeOptions {
         viewport,
         vsync: true,
@@ -103,10 +102,10 @@ fn main() -> eframe::Result<()> {
                 &cc.egui_ctx,
                 session,
                 started,
-                typo,
-                language,
+                desktop,
+                preferences,
                 locale,
-                preferences.copy,
+                desktop::supports_always_on_top(cc),
             )))
         }),
     );

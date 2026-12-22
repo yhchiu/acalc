@@ -45,6 +45,8 @@ Windows 版未簽署，可能出現 SmartScreen 警告。macOS 版採臨時簽�
 | `Alt+3` | Programmer（程式設計師） | 在 **Dec** 輸入 `42`，切到 **Hex** 就會顯示 `2A`。 |
 | `Alt+4` | Statistics（統計） | 每筆輸入後按 **新增**，下一筆前按 **CE**。最後按 **avg** 求平均值。 |
 
+在 Windows、macOS 或 Linux（X11）上，勾選 **檢視 → 保持在最上層**，切換到其他視窗時仍能看見小算盤。
+
 點一下顯示區的數值即可複製。若想在按下 `=` 或 `Enter` 後直接貼上結果，請勾選 **編輯 → 計算完成後自動複製**。
 
 按 `Ctrl+H` 開啟歷程記錄，點選先前的結果即可再次使用。按 `Ctrl+U` 換算單位，按 `Ctrl+E` 計算日期差，按 `Ctrl+F4` 關閉側欄。macOS 可用 Command 代替 Ctrl、Option 代替 Alt。
