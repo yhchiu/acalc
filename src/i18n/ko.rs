@@ -27,6 +27,7 @@ pub static TEXT: Catalog = Catalog {
         copy: "복사",
         paste: "붙여넣기",
         copy_on_click: "값을 클릭하여 복사",
+        copy_on_equals: "계산 결과 자동 복사",
         clear: "기록 지우기",
         about: "계산기 정보",
     },

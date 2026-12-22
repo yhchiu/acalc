@@ -281,6 +281,7 @@ impl CalculatorApp {
         });
         for action in actions {
             match action {
+                InputAction::Command(Command::Equals) => self.equals(ctx),
                 InputAction::Command(cmd) => {
                     if let Effect::Copy(text) = self.session.apply(cmd) {
                         ctx.copy_text(text);
@@ -289,6 +290,12 @@ impl CalculatorApp {
                 InputAction::Paste(text) => self.session.paste(&text),
             }
         }
+    }
+
+    fn equals(&mut self, ctx: &egui::Context) {
+        self.session.apply(Command::Equals);
+        // The next event in this frame may already start another calculation.
+        self.display.copy_after_equals(ctx, &self.session);
     }
 
     fn sync_window(&mut self, ctx: &egui::Context) {
@@ -586,10 +593,10 @@ impl CalculatorApp {
             ui.close_menu();
         }
         ui.separator();
-        if ui
-            .checkbox(&mut self.display.copy.on_click, m.copy_on_click)
-            .changed()
-        {
+        let copy = &mut self.display.copy;
+        let click = ui.checkbox(&mut copy.on_click, m.copy_on_click);
+        let equals = ui.checkbox(&mut copy.on_equals, m.copy_on_equals);
+        if click.changed() || equals.changed() {
             self.save();
             ui.close_menu();
         }
@@ -750,7 +757,7 @@ impl CalculatorApp {
             .pad()
             .key(ui, grid.span(c + 4, 4, 1, 2), "=", Kind::Equal, true)
         {
-            self.session.apply(Command::Equals);
+            self.equals(ui.ctx());
         }
     }
 
@@ -1873,6 +1880,47 @@ mod data_tests {
             },
             |ctx| app.show(ctx),
         )
+    }
+
+    #[test]
+    fn copy_on_equals_only_copies_successful_results_at_evaluation_time() {
+        let input = |s: &str| egui::Event::Text(s.into());
+        let enter = egui::Event::Key {
+            key: egui::Key::Enter,
+            physical_key: None,
+            pressed: true,
+            repeat: false,
+            modifiers: egui::Modifiers::NONE,
+        };
+        for mode in [
+            Mode::Standard,
+            Mode::Scientific,
+            Mode::Programmer,
+            Mode::Statistics,
+        ] {
+            let ctx = egui::Context::default();
+            let mut session = Session::new();
+            session.set_mode(mode);
+            let mut app = CalculatorApp::new(
+                &ctx,
+                session,
+                Instant::now(),
+                Typography::initial(Appearance::default()),
+            );
+            let out = frame(&ctx, &mut app, vec![input("12+30=")]);
+            assert!(out.platform_output.copied_text.is_empty());
+            assert_eq!(app.session.display(), "42");
+
+            app.display.copy.on_equals = true;
+            let repeat = frame(&ctx, &mut app, vec![enter.clone()]);
+            assert_eq!(repeat.platform_output.copied_text, "72", "{mode:?}");
+            let next = frame(&ctx, &mut app, vec![input("6*7=9")]);
+            assert_eq!(next.platform_output.copied_text, "42", "{mode:?}");
+            assert_eq!(app.session.display(), "9");
+            let error = frame(&ctx, &mut app, vec![input("/0=")]);
+            assert!(app.session.display_result().is_err());
+            assert!(error.platform_output.copied_text.is_empty());
+        }
     }
 
     #[test]

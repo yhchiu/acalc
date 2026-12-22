@@ -45,6 +45,8 @@ Click the keys or type a calculation and press `Enter`. Choose a mode from **Vie
 | `Alt+3` | Programmer | Enter `42` in **Dec** and select **Hex** to see `2A`. |
 | `Alt+4` | Statistics | Press **Add** for each value and **CE** between entries. Press **avg** for the mean. |
 
+Click the displayed number to copy it. To copy results automatically when you press `=` or `Enter`, enable **Edit → Copy result on equals**.
+
 Press `Ctrl+H` to open History and click a result to reuse it. Use `Ctrl+U` to convert units or `Ctrl+E` to compare dates. Close the panel with `Ctrl+F4`. On macOS, use Command for Ctrl and Option for Alt.
 
 [Modes](docs/modes.md) · [Side panels and worksheets](docs/panels.md) · [Keyboard shortcuts](docs/shortcuts.md) · [Appearance](docs/appearance.md) · [Rendering](docs/rendering.md)

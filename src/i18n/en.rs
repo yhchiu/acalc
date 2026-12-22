@@ -27,6 +27,7 @@ pub static TEXT: Catalog = Catalog {
         copy: "Copy",
         paste: "Paste",
         copy_on_click: "Copy value on click",
+        copy_on_equals: "Copy result on equals",
         clear: "Clear history",
         about: "About Calculator",
     },

@@ -37,6 +37,8 @@ Press `Ctrl + +` or `Ctrl + -` to change zoom and `Ctrl+0` to restore 100%. Use 
 
 Click the displayed number to copy the entire value. A brief “✔ Copied” confirms the action. You can turn off **Edit → Copy value on click** and still use `Ctrl+C`.
 
+Enable **Edit → Copy result on equals** to copy the result automatically when you press `=` or `Enter`. This option is off by default. Entering digits and calculation errors leave the clipboard unchanged.
+
 When arrows appear beside a long result, drag or scroll over the number, or press Left, Right, Home or End. These actions leave the clipboard unchanged.
 
 ## Desktop preferences
@@ -56,6 +58,7 @@ result=100
 zoom=100
 language=auto
 copy_on_click=true
+copy_on_equals=false
 ```
 
 | System | Location |

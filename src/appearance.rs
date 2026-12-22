@@ -49,11 +49,15 @@ pub fn config_path() -> Option<PathBuf> {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct CopySettings {
     pub on_click: bool,
+    pub on_equals: bool,
 }
 
 impl Default for CopySettings {
     fn default() -> Self {
-        Self { on_click: true }
+        Self {
+            on_click: true,
+            on_equals: false,
+        }
     }
 }
 
@@ -86,6 +90,11 @@ impl Preferences {
                         prefs.copy.on_click = enabled;
                     }
                 }
+                ("copy_on_equals", _) => {
+                    if let Ok(enabled) = value.parse() {
+                        prefs.copy.on_equals = enabled;
+                    }
+                }
                 ("font", _) => prefs.appearance.monospace = value == "monospace",
                 ("keys", Ok(n)) if FONT_RANGE.contains(&n) => prefs.appearance.keys = n,
                 ("result", Ok(n)) if FONT_RANGE.contains(&n) => prefs.appearance.result = n,
@@ -114,12 +123,13 @@ impl Preferences {
         let mut file = File::create_new(&tmp)?;
         let result = writeln!(
             file,
-            "font={font}\nkeys={}\nresult={}\nzoom={}\nlanguage={}\ncopy_on_click={}",
+            "font={font}\nkeys={}\nresult={}\nzoom={}\nlanguage={}\ncopy_on_click={}\ncopy_on_equals={}",
             self.appearance.keys,
             self.appearance.result,
             self.appearance.zoom,
             self.language.code(),
-            self.copy.on_click
+            self.copy.on_click,
+            self.copy.on_equals
         );
         drop(file);
         let result = result.and_then(|_| fs::rename(&tmp, path));
@@ -142,7 +152,10 @@ mod tests {
         assert!(Preferences::read(&path).is_err());
         let mut prefs = Preferences {
             language: Language::Auto,
-            copy: CopySettings { on_click: true },
+            copy: CopySettings {
+                on_click: true,
+                on_equals: false,
+            },
             appearance: Appearance {
                 monospace: true,
                 keys: 80,
@@ -159,6 +172,7 @@ mod tests {
         assert!(prefs.save(Some(&path.join("denied"))).is_err());
         assert_eq!(fs::read_to_string(&path).unwrap(), old);
         prefs.copy.on_click = false;
+        prefs.copy.on_equals = true;
         for language in
             std::iter::once(Language::Auto).chain(crate::i18n::Locale::ALL.map(Language::Manual))
         {
@@ -166,13 +180,13 @@ mod tests {
             for zoom in ZOOM_LEVELS {
                 prefs.appearance.zoom = zoom;
                 prefs.write(&path).unwrap();
-                assert_eq!(fs::read_to_string(&path).unwrap().lines().count(), 6);
+                assert_eq!(fs::read_to_string(&path).unwrap().lines().count(), 7);
                 assert_eq!(Preferences::read(&path).unwrap(), prefs);
             }
         }
         fs::write(
             &path,
-            "font=unknown\nkeys=79\nresult=151\nzoom=110\nbad line\nlanguage=zh\ncopy_on_click=invalid",
+            "font=unknown\nkeys=79\nresult=151\nzoom=110\nbad line\nlanguage=zh\ncopy_on_click=invalid\ncopy_on_equals=invalid",
         )
         .unwrap();
         assert_eq!(Preferences::read(&path).unwrap(), Preferences::default());

@@ -12,7 +12,7 @@ use std::{sync::Arc, time::Duration};
 pub struct Display {
     pub copy: CopySettings,
     copied_until: f64,
-    previous: String,
+    value: String,
     // Distance from the right edge. New input follows the least significant digit.
     offset: f32,
 }
@@ -49,6 +49,28 @@ impl Display {
         }
     }
 
+    fn set_value(&mut self, value: String) {
+        if self.value != value {
+            self.offset = 0.;
+            self.copied_until = 0.;
+            self.value = value;
+        }
+    }
+
+    fn copy_value(&mut self, ctx: &egui::Context) {
+        ctx.copy_text(self.value.clone());
+        self.copied_until = ctx.input(|i| i.time) + 1.;
+    }
+
+    pub fn copy_after_equals(&mut self, ctx: &egui::Context, session: &Session) {
+        if self.copy.on_equals {
+            if let Ok(value) = session.display_result() {
+                self.set_value(value);
+                self.copy_value(ctx);
+            }
+        }
+    }
+
     pub fn show(
         &mut self,
         ui: &mut Ui,
@@ -72,14 +94,9 @@ impl Display {
         bottom.min.y = top.bottom() + layout::LINE_GAP;
         let result = session.display_result();
         let error = result.is_err();
-        let value = result.unwrap_or_else(|e| (text.error)(e).to_owned());
-        let galley = fit(&painter, typo, &value, bottom.width(), error);
+        self.set_value(result.unwrap_or_else(|e| (text.error)(e).to_owned()));
+        let galley = fit(&painter, typo, &self.value, bottom.width(), error);
         let scrollable = galley.size().x > bottom.width();
-        if self.previous != value {
-            self.offset = 0.;
-            self.copied_until = 0.;
-        }
-        self.previous = value;
 
         // One target lets egui distinguish a click from a drag on long values.
         let clickable = self.copy.on_click && !error;
@@ -97,25 +114,11 @@ impl Display {
             ui.id().with("result"),
             sense,
         );
-        let now = ui.input(|i| i.time);
         if clickable && response.clicked_by(egui::PointerButton::Primary) {
-            ui.ctx().copy_text(self.previous.clone());
-            self.copied_until = now + 1.;
+            self.copy_value(ui.ctx());
         }
+        let now = ui.input(|i| i.time);
         let copied = self.copied_until > now;
-        if clickable && response.hovered() {
-            ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
-        }
-        if !copied && (clickable || scrollable) {
-            response.clone().on_hover_ui(|ui| {
-                if clickable {
-                    ui.label(text.panel.click_to_copy);
-                }
-                if scrollable {
-                    ui.label(text.panel.drag);
-                }
-            });
-        }
         if session.memory_active() {
             let marker = painter.text(
                 top.left_center(),
@@ -203,6 +206,19 @@ impl Display {
             bottom = view;
         } else {
             self.offset = 0.;
+        }
+        if clickable && response.hovered() {
+            ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
+        }
+        if !copied && (clickable || scrollable) {
+            response.on_hover_ui(|ui| {
+                if clickable {
+                    ui.label(text.panel.click_to_copy);
+                }
+                if scrollable {
+                    ui.label(text.panel.drag);
+                }
+            });
         }
         let pos = Align2::RIGHT_CENTER
             .anchor_size(bottom.right_center(), galley.size())

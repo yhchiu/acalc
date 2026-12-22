@@ -27,6 +27,7 @@ pub static TEXT: Catalog = Catalog {
         copy: "复制",
         paste: "粘贴",
         copy_on_click: "点击数值复制",
+        copy_on_equals: "计算完成后自动复制",
         clear: "清除历史记录",
         about: "关于计算器",
     },

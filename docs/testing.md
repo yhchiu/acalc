@@ -6,7 +6,7 @@ Run `cargo test --locked` from the repository root after installing the [build d
 
 The desktop tests below send keystrokes and replace the clipboard. They check that a window appears within ten seconds, `12+30=` copies as `42`, and switching to Programmer resets the display to `0`. They also check the keypad, bit rows, copying a 64-bit result, saved appearance settings and a clean exit within five seconds.
 
-The [catalog and font checks](fonts.md) cover the five languages, both font families, all modes, panels and 20 directed language changes. The desktop suite finds windows by PID, checks the native titles separately and waits for a painted keypad within ten seconds. It selects Japanese between `12+` and `30=`, resets zoom, then restarts with the saved preference. It also tests an unchanged four-line file, a missing file and five manual preferences.
+The [catalog and font checks](fonts.md) cover the five languages, both font families, all modes, panels and 20 directed language changes. The desktop suite finds windows by PID, checks the native titles separately and waits for a painted keypad within ten seconds. It selects Japanese and resets zoom between `12+` and `30=`, checks that equals automatically copies `42`, then restarts with the saved language. It also tests an unchanged four-line file, a missing file and five manual preferences.
 
 ## Linux
 

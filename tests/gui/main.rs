@@ -239,13 +239,13 @@ fn release_gui_smoke() {
     save("standard", &initial);
 
     window.start_sum();
+    window.finish_sum();
+    window.copy();
     check_answer_and_programmer(app, &window, initial);
 }
 
 fn check_answer_and_programmer(mut app: App, window: &desktop::Window, initial: RgbImage) {
-    window.finish_sum();
-    window.copy();
-    app.until("Ctrl+C to copy 42", 5, || {
+    app.until("42 on the clipboard", 5, || {
         (window.clipboard().as_deref() == Some("42")).then_some(())
     });
     let answer = app.until("a painted window after calculation", 5, || {
@@ -446,7 +446,11 @@ fn release_switch_during_calculation() {
     let dir = profile.0.join("acalc");
     fs::create_dir(&dir).unwrap();
     let path = dir.join("appearance.ini");
-    fs::write(&path, "zoom=125\nlanguage=en\n").unwrap();
+    fs::write(
+        &path,
+        "zoom=125\nlanguage=en\ncopy_on_click=false\ncopy_on_equals=true\n",
+    )
+    .unwrap();
     let (mut app, window) = launch_as(&profile, "C", Some("Calculator"));
     app.step = "pending-sum".into();
     window.start_sum();
@@ -465,6 +469,7 @@ fn release_switch_during_calculation() {
     save("switch-ja", &image);
     let saved = fs::read_to_string(&path).unwrap();
     assert!(saved.contains("zoom=125\nlanguage=ja"));
+    assert!(saved.contains("copy_on_click=false\ncopy_on_equals=true"));
     let constrained = near_screen_limit(&image, window.screen());
     window.reset_zoom();
     let initial = app.until("reset keeping Japanese", 5, || {
@@ -476,6 +481,8 @@ fn release_switch_during_calculation() {
             (constrained || (new.width() * 5).abs_diff(image.width() * 4) <= 10) && keypad(new)
         })
     });
+    // The saved preference must still copy on '=' without a Ctrl+C event.
+    window.finish_sum();
     check_answer_and_programmer(app, &window, initial);
     let (app, window) = launch_as(&profile, "C", Some("電卓"));
     app.close(&window);

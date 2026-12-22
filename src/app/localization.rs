@@ -443,7 +443,7 @@ fn click_copies_only_values_and_confirms_briefly_in_each_language() {
 }
 
 #[test]
-fn edit_menu_saves_click_preference_and_keeps_manual_copy_available() {
+fn edit_menu_saves_independent_copy_settings_and_keeps_manual_copy_available() {
     let dir = std::env::temp_dir().join(format!("acalc-click-{}", std::process::id()));
     let path = dir.join("appearance.ini");
     for locale in Locale::ALL {
@@ -451,12 +451,14 @@ fn edit_menu_saves_click_preference_and_keeps_manual_copy_available() {
         let mut app = localized(&ctx, Typography::initial(Appearance::default()), locale);
         app.path = Some(path.clone());
         app.session.paste("42");
-        for label in [app.text.menu.edit, app.text.menu.copy_on_click] {
+        let m = app.text.menu;
+        for label in [m.edit, m.copy_on_click, m.edit, m.copy_on_equals] {
             let out = frame(&ctx, &mut app, true, vec![]);
             click_at(&ctx, &mut app, true, label_rect(&out, label).center());
         }
         assert!(!app.save_failed);
-        assert!(!Preferences::read(&path).unwrap().copy.on_click);
+        let saved = Preferences::read(&path).unwrap();
+        assert!(!saved.copy.on_click && saved.copy.on_equals);
         let out = frame(&ctx, &mut app, true, vec![]);
         let pos = label_rect(&out, "42").center();
         let out = click_at(&ctx, &mut app, true, pos);
@@ -467,6 +469,15 @@ fn edit_menu_saves_click_preference_and_keeps_manual_copy_available() {
         );
         let manual = frame(&ctx, &mut app, true, vec![egui::Event::Copy]);
         assert_eq!(manual.platform_output.copied_text, "42");
+
+        let out = frame(&ctx, &mut app, true, vec![egui::Event::Text("+8".into())]);
+        assert!(out.platform_output.copied_text.is_empty());
+        let equals = label_rect(&out, "=").center();
+        let out = click_at(&ctx, &mut app, true, equals);
+        assert_eq!(out.platform_output.copied_text, "50");
+        let out = frame(&ctx, &mut app, true, vec![]);
+        expect(&out, &format!("✔ {}", app.text.panel.copied));
+        assert!(out.platform_output.copied_text.is_empty());
     }
     std::fs::remove_dir_all(dir).unwrap();
 }
