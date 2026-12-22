@@ -1,6 +1,6 @@
 [package]
 name = "acalc"
-version = "1.1.0"
+version = "1.1.1"
 edition = "2021"
 rust-version = "1.85"
 description = "Fast native cross-platform calculator modeled on Windows 7 / Server 2012 calc.exe"

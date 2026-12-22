@@ -20,9 +20,9 @@ Download `SHA256SUMS.txt` from the same release. Run the command for your platfo
 
 | Platform | Example |
 |---|---|
-| Windows (PowerShell) | `Get-FileHash -Algorithm SHA256 .\acalc-1.1.0-windows-x86_64-setup.exe` |
-| Linux | `sha256sum acalc-1.1.0-linux-x86_64.tar.gz` |
-| macOS | `shasum -a 256 acalc-1.1.0-macos-universal2.dmg` |
+| Windows (PowerShell) | `Get-FileHash -Algorithm SHA256 .\acalc-1.1.1-windows-x86_64-setup.exe` |
+| Linux | `sha256sum acalc-1.1.1-linux-x86_64.tar.gz` |
+| macOS | `shasum -a 256 acalc-1.1.1-macos-universal2.dmg` |
 
 ## Upgrades and removal
 

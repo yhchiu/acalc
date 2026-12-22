@@ -12,11 +12,11 @@ On Linux, run the extracted executable with OpenGL for one launch.
 ACALC_RENDERER=opengl ./acalc
 ```
 
-On Windows, open Command Prompt in the portable executable’s folder. Replace `1.1.0` with the downloaded version.
+On Windows, open Command Prompt in the portable executable’s folder. Replace `1.1.1` with the downloaded version.
 
 ```bat
 set "ACALC_RENDERER=opengl"
-acalc-1.1.0-windows-x86_64.exe
+acalc-1.1.1-windows-x86_64.exe
 set "ACALC_RENDERER="
 ```
 
