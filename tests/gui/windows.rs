@@ -16,9 +16,10 @@ use windows_sys::Win32::UI::Input::KeyboardAndMouse::{
     VK_TAB,
 };
 use windows_sys::Win32::UI::WindowsAndMessaging::{
-    FindWindowExW, GetClientRect, GetForegroundWindow, GetSystemMetrics, GetWindowTextW,
-    GetWindowThreadProcessId, IsIconic, IsWindowVisible, PostMessageW, SetForegroundWindow,
-    SetWindowPos, HWND_TOPMOST, SM_CXSCREEN, SM_CYSCREEN, SWP_NOMOVE, SWP_NOSIZE, WM_CLOSE,
+    FindWindowExW, GetClientRect, GetForegroundWindow, GetSystemMetrics, GetWindowLongW,
+    GetWindowTextW, GetWindowThreadProcessId, IsIconic, IsWindowVisible, PostMessageW,
+    SetForegroundWindow, SetWindowPos, GWL_EXSTYLE, HWND_TOPMOST, SM_CXSCREEN, SM_CYSCREEN,
+    SWP_NOMOVE, SWP_NOSIZE, WM_CLOSE, WS_EX_TOOLWINDOW,
 };
 
 pub struct Window(HWND);
@@ -296,6 +297,19 @@ fn missing_calculator_has_no_desktop_screenshot() {
     assert!(failure_image(std::process::id()).is_none());
 }
 
+#[test]
+fn winit_event_target_is_not_the_calculator_window() {
+    use egui_winit::winit::{event_loop::EventLoop, platform::windows::EventLoopBuilderExtWindows};
+
+    // Reproduce startup after winit creates its event target but before the first frame.
+    let _event_loop = EventLoop::builder()
+        .with_any_thread(true)
+        .with_dpi_aware(false)
+        .build()
+        .unwrap();
+    assert!(find(std::process::id()).is_none());
+}
+
 pub fn find(pid: u32) -> Option<Window> {
     let mut window = null_mut();
     loop {
@@ -308,7 +322,13 @@ pub fn find(pid: u32) -> Option<Window> {
                 return None;
             }
             GetWindowThreadProcessId(window, &mut owner);
-            if owner == pid && IsWindowVisible(window) != 0 && IsIconic(window) == 0 {
+            // Winit marks its event target visible to receive WM_PAINT before
+            // the calculator is shown. Skip this tool window in any Z order.
+            if owner == pid
+                && IsWindowVisible(window) != 0
+                && IsIconic(window) == 0
+                && GetWindowLongW(window, GWL_EXSTYLE) as u32 & WS_EX_TOOLWINDOW == 0
+            {
                 return Some(Window(window));
             }
         }

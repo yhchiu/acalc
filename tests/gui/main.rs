@@ -193,11 +193,16 @@ fn launch_as(profile: &Profile, locale: &str, expected: Option<&str>) -> (App, d
             .to_string(),
     };
     let pid = app.child.id();
-    let window = app.before("a visible window owned by the child", deadline, || {
-        desktop::find(pid)
-    });
+    let (window, title) = app.before(
+        "a visible, titled window owned by the child",
+        deadline,
+        || {
+            let window = desktop::find(pid)?;
+            let title = window.title().filter(|title| !title.is_empty())?;
+            Some((window, title))
+        },
+    );
     app.step = "native-title".into();
-    let title = window.title().expect("missing native title");
     if let Some(expected) = expected {
         assert_eq!(title, expected);
     } else {
