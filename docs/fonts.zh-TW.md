@@ -43,10 +43,10 @@ cargo test --locked --offline --bin acalc fonts::
 
 | 來源 → 子集 | 位元組 | 原檔 SHA-256 | 子集 SHA-256 |
 |---|---:|---|---|
-| TC → [`acalc-zh-TW.otf`](../fonts/acalc-zh-TW.otf) | 55,660 | `dce08bd4fd91aa8aa76ed8fea4b694c2dfb8550f67871e326843212ddbeb88b4` | `57bd65d49d90d089c3a8b900a1db63b727c315c39e5aa6abc026fa4233a0238b` |
-| SC → [`acalc-zh-CN.otf`](../fonts/acalc-zh-CN.otf) | 47,648 | `2c76254f6fc379fddfce0a7e84fb5385bb135d3e399294f6eeb6680d0365b74b` | `c2158d44df7f0ec73b6d5111d2adf4f5fdbd76816a9f9f0fe70e468ed6d632e2` |
-| JP → [`acalc-ja.otf`](../fonts/acalc-ja.otf) | 42,640 | `68a3fc98800b2a27b371f2fb79991daf3633bd89309d4ffaa6946fd587f375b5` | `f17bd3d423bf506e02fd299f9ae8ca3f3be567a735470f304428c1803a3e3c80` |
-| KR → [`acalc-ko.otf`](../fonts/acalc-ko.otf) | 25,024 | `6bcb2a0703aa137e874fc2dffa85f6c21ba9a67fa329e81b8c801663af7e992a` | `68fbcc5f8ba934d3f2e1db61f0075b819cbdd23d53a7a20d08a58f01d75acb8b` |
+| TC → [`acalc-zh-TW.otf`](../fonts/acalc-zh-TW.otf) | 56,332 | `dce08bd4fd91aa8aa76ed8fea4b694c2dfb8550f67871e326843212ddbeb88b4` | `a27064d995a716e67ee607ff660ae73c465f6d4c949465aa87b8307fa4a4e6d5` |
+| SC → [`acalc-zh-CN.otf`](../fonts/acalc-zh-CN.otf) | 47,984 | `2c76254f6fc379fddfce0a7e84fb5385bb135d3e399294f6eeb6680d0365b74b` | `315029bdd206bad098d659c46ac940d7f1d16c4c4184e0ed7c345c8c2539561d` |
+| JP → [`acalc-ja.otf`](../fonts/acalc-ja.otf) | 42,936 | `68a3fc98800b2a27b371f2fb79991daf3633bd89309d4ffaa6946fd587f375b5` | `112ff6f06364fd1fd605447366a0b212f906ee611ddfd681a27acc435f5adca3` |
+| KR → [`acalc-ko.otf`](../fonts/acalc-ko.otf) | 25,200 | `6bcb2a0703aa137e874fc2dffa85f6c21ba9a67fa329e81b8c801663af7e992a` | `f3cca18da95b9d11b0b15ebda362a37258520e2a144d69b62a5656b63e5177e1` |
 
 ## 新增及維護語言
 

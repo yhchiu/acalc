@@ -41,7 +41,7 @@ The option is available on Windows, macOS and X11 window managers that support i
 
 ## Copying values
 
-Click the displayed number to copy the entire value. A brief “✔ Copied” confirms the action. You can turn off **Edit → Copy value on click** and still use `Ctrl+C`.
+Click anywhere in the display, including the empty space beside the number, to copy the entire value. A brief “✔ Copied” confirms the action. You can turn off **Edit → Copy value on click** and still use `Ctrl+C`.
 
 Enable **Edit → Copy result on equals** to copy the result automatically when you press `=` or `Enter`. This option is off by default. Entering digits and calculation errors leave the clipboard unchanged.
 

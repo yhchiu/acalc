@@ -416,7 +416,9 @@ fn click_copies_only_values_and_confirms_briefly_in_each_language() {
         let mut app = localized(&ctx, Typography::initial(Appearance::default()), locale);
         app.session.paste("42");
         let out = frame(&ctx, &mut app, true, vec![]);
-        let pos = label_rect(&out, "42").center();
+        let number = label_rect(&out, "42");
+        let pos = pos2(layout::MARGIN + 4., number.center().y);
+        assert!(!number.contains(pos));
         let hover = frame(&ctx, &mut app, true, vec![egui::Event::PointerMoved(pos)]);
         assert_eq!(
             hover.platform_output.cursor_icon,
@@ -435,6 +437,17 @@ fn click_copies_only_values_and_confirms_briefly_in_each_language() {
             |ctx| app.show(ctx),
         );
         assert!(!labels(&later).any(|(t, _)| t.galley.text() == confirmation));
+
+        let corner = pos2(
+            layout::MARGIN + 6.,
+            app.typo.menu_height() + layout::MARGIN + 6.,
+        );
+        assert_eq!(
+            click_at(&ctx, &mut app, true, corner)
+                .platform_output
+                .copied_text,
+            "42"
+        );
 
         app.session.paste("?");
         let out = frame(&ctx, &mut app, true, vec![]);

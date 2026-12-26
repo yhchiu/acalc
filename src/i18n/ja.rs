@@ -27,7 +27,7 @@ pub static TEXT: Catalog = Catalog {
         liters: "燃料消費量（L/100 km）",
         copy: "コピー",
         paste: "貼り付け",
-        copy_on_click: "数値をクリックしてコピー",
+        copy_on_click: "表示欄をクリックしてコピー",
         copy_on_equals: "計算結果を自動コピー",
         clear: "履歴の消去",
         about: "電卓について",

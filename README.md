@@ -47,7 +47,7 @@ Click the keys or type a calculation and press `Enter`. Choose a mode from **Vie
 
 On Windows, macOS and Linux with X11, enable **View → Always on top** to keep the calculator visible while you work in another window.
 
-Click the displayed number to copy it. To copy results automatically when you press `=` or `Enter`, enable **Edit → Copy result on equals**.
+Click anywhere in the display to copy the value. To copy results automatically when you press `=` or `Enter`, enable **Edit → Copy result on equals**.
 
 Press `Ctrl+H` to open History and click a result to reuse it. Use `Ctrl+U` to convert units or `Ctrl+E` to compare dates. Close the panel with `Ctrl+F4`. On macOS, use Command for Ctrl and Option for Alt.
 

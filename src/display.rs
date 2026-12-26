@@ -100,20 +100,12 @@ impl Display {
 
         // One target lets egui distinguish a click from a drag on long values.
         let clickable = self.copy.on_click && !error;
-        let target = Align2::RIGHT_CENTER
-            .anchor_size(bottom.right_center(), galley.size())
-            .expand(4.)
-            .intersect(bottom);
         let sense = Sense {
             click: clickable,
             drag: scrollable,
             focusable: false,
         };
-        let response = ui.interact(
-            if scrollable { bottom } else { target },
-            ui.id().with("result"),
-            sense,
-        );
+        let response = ui.interact(rect, ui.id().with("result"), sense);
         if clickable && response.clicked_by(egui::PointerButton::Primary) {
             self.copy_value(ui.ctx());
         }
