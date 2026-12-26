@@ -217,10 +217,10 @@ fn all_panels_dialogs_and_errors() {
                         Panel::Date => expect(
                             &out,
                             &(text.span)(DateSpan {
-                                years: 1,
+                                years: 0,
                                 months: 0,
                                 days: 0,
-                                total_days: 366,
+                                total_days: 0,
                             }),
                         ),
                         _ => {

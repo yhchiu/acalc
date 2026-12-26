@@ -2219,8 +2219,7 @@ mod data_tests {
                 &[
                     "Start date",
                     "End date",
-                    "1 year, 0 months, 0 days (366 total days)",
-                    "Result: 2020-01-01",
+                    "0 years, 0 months, 0 days (0 total days)",
                 ],
             ),
             (
@@ -2256,6 +2255,10 @@ mod data_tests {
                 .collect::<Vec<_>>();
             for label in expected {
                 assert!(labels.contains(label), "{label} missing in {labels:?}");
+            }
+            if panel == Panel::Date {
+                let result = (text.result)(&app.session.date_form().unwrap().shifted);
+                assert!(labels.contains(&result.as_str()));
             }
         }
     }

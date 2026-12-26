@@ -93,14 +93,15 @@ pub struct DateForm {
 }
 
 impl DateForm {
-    fn new() -> Self {
+    fn new(today: chrono::NaiveDate) -> Self {
+        use chrono::Datelike;
         Self {
-            from_year: "2020".into(),
-            from_month: "1".into(),
-            from_day: "1".into(),
-            to_year: "2021".into(),
-            to_month: "1".into(),
-            to_day: "1".into(),
+            from_year: today.year().to_string(),
+            from_month: today.month().to_string(),
+            from_day: today.day().to_string(),
+            to_year: today.year().to_string(),
+            to_month: today.month().to_string(),
+            to_day: today.day().to_string(),
             add_years: "0".into(),
             add_months: "0".into(),
             add_days: "0".into(),
@@ -675,7 +676,8 @@ impl Session {
             }
             Panel::Date => {
                 if self.dates.is_none() {
-                    self.dates = Some(Cached::new(DateForm::new(), DateForm::recompute_dates));
+                    let today = chrono::Local::now().date_naive();
+                    self.dates = Some(Cached::new(DateForm::new(today), DateForm::recompute_dates));
                 }
             }
             Panel::Mortgage => self.ensure_sheet(SheetKind::Mortgage),
@@ -1470,7 +1472,8 @@ mod tests {
         assert_eq!(form.output, "Invalid input");
         form.from_index = usize::MAX;
         assert!(form.recompute_value().is_none() && form.output.is_empty());
-        let mut d = DateForm::new();
+        let mut d = DateForm::new(chrono::NaiveDate::from_ymd_opt(2020, 1, 1).unwrap());
+        d.to_year = "2021".into();
         assert_eq!(d.recompute_dates().difference.unwrap().total_days, 366);
         assert_eq!(d.difference, "1 years, 0 months, 0 days (366 total days)");
         d.add_days = "59".into();
@@ -1568,8 +1571,16 @@ mod tests {
         form.recompute();
         assert_eq!(session.unit_form().unwrap().output, "0.0254");
 
+        let before = chrono::Local::now().date_naive();
         session.apply(Command::SetPanel(Panel::Date));
-        assert!(session.date_form().unwrap().difference.contains("366"));
+        let after = chrono::Local::now().date_naive();
+        let (form, dates) = session.date_form_with_result().unwrap();
+        assert_eq!(dates.difference.unwrap().total_days, 0);
+        assert!(form.shifted == before.to_string() || form.shifted == after.to_string());
+        session.date_form_mut().unwrap().to_year = "2031".into();
+        session.apply(Command::SetPanel(Panel::None));
+        session.apply(Command::SetPanel(Panel::Date));
+        assert_eq!(session.date_form().unwrap().to_year, "2031");
 
         session.apply(Command::SetPanel(Panel::Mortgage));
         let sheet = session.sheet_mut().unwrap();

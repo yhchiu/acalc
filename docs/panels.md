@@ -20,7 +20,7 @@ Other categories include angle, area, energy, power, pressure, temperature, time
 
 ## Date calculation · Ctrl+E
 
-Enter **From** and **To** dates to see the interval. Valid years range from 1601 through 9999. To shift the **From** date, enter positive or negative values in **Years**, **Months** and **Days**. For example, starting from 2024-03-01, set **Days** to `-1` and leave the others at `0` to get 2024-02-29.
+The first time you open this panel, both **From** and **To** show today’s date in your local time zone. Change either date to see the interval. Your entries are kept when you reopen the panel during the same session. Valid years range from 1601 through 9999. To shift the **From** date, enter positive or negative values in **Years**, **Months** and **Days**. For example, starting from 2024-03-01, set **Days** to `-1` and leave the others at `0` to get 2024-02-29.
 
 ## Worksheets
 
