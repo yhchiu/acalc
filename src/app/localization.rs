@@ -535,6 +535,80 @@ fn restores_the_saved_level_once_only_on_supported_desktops() {
 }
 
 #[test]
+fn tab_selects_side_panel_numbers_for_replacement() {
+    for panel in [
+        Panel::Units,
+        Panel::Date,
+        Panel::Mortgage,
+        Panel::Lease,
+        Panel::Mpg,
+        Panel::LitersPer100,
+    ] {
+        let ctx = egui::Context::default();
+        let mut app = localized(&ctx, Typography::initial(Appearance::default()), Locale::En);
+        app.session.apply(Command::SetPanel(panel));
+        let tab_events = |shift| {
+            [true, false].map(|pressed| egui::Event::Key {
+                key: egui::Key::Tab,
+                physical_key: None,
+                pressed,
+                repeat: false,
+                modifiers: egui::Modifiers {
+                    shift,
+                    ..Default::default()
+                },
+            })
+        };
+        let tab = |app: &mut CalculatorApp, shift| {
+            frame(&ctx, app, false, tab_events(shift).into());
+            frame(&ctx, app, false, vec![]);
+        };
+        let type_value = |app: &mut CalculatorApp, value: &str| {
+            assert!(app.editing_panel, "{panel:?}");
+            frame(&ctx, app, false, vec![egui::Event::Text(value.into())]);
+            assert_eq!(app.session.display(), "0");
+        };
+        frame(&ctx, &mut app, false, vec![]);
+        for _ in 0..16 {
+            tab(&mut app, false);
+            if app.editing_panel {
+                break;
+            }
+        }
+        type_value(&mut app, "2024");
+        match panel {
+            Panel::Units => {
+                assert_eq!(app.session.unit_form().unwrap().input, "2024");
+                tab(&mut app, false);
+                let out = frame(&ctx, &mut app, false, vec![]);
+                let left = label_rect(&out, "2024").left_center();
+                click_at(&ctx, &mut app, false, left);
+                type_value(&mut app, "9");
+                assert_eq!(app.session.unit_form().unwrap().input, "92024");
+            }
+            Panel::Date => {
+                for value in ["2", "29", "2024", "3", "1", "0", "0", "-1"] {
+                    tab(&mut app, false);
+                    type_value(&mut app, value);
+                }
+                let (form, result) = app.session.date_form_with_result().unwrap();
+                assert_eq!(result.difference.unwrap().total_days, 1);
+                assert_eq!(form.shifted, "2024-02-28");
+                tab(&mut app, true);
+                type_value(&mut app, "12");
+                assert_eq!(app.session.date_form().unwrap().add_months, "12");
+            }
+            _ => {
+                let mut events = tab_events(false).to_vec();
+                events.push(egui::Event::Text("7.5".into()));
+                frame(&ctx, &mut app, false, events);
+                assert_eq!(app.session.sheet().unwrap().values[..2], ["2024", "7.5"]);
+            }
+        }
+    }
+}
+
+#[test]
 fn edit_menu_saves_independent_copy_settings_and_keeps_manual_copy_available() {
     let dir = std::env::temp_dir().join(format!("acalc-click-{}", std::process::id()));
     let path = dir.join("appearance.ini");

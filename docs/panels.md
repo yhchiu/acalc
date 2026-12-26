@@ -4,6 +4,8 @@
 
 Open one panel at a time from **View**. Choose **View → Basic** or press `Ctrl+F4` to return to the keypad alone.
 
+Press `Tab` or `Shift+Tab` to move between fields in the conversion, date and worksheet panels. The selected field’s number is highlighted so you can type a replacement immediately. Click inside a number to edit individual digits.
+
 ## History · Ctrl+H
 
 Click a result to bring it back to the display. Standard, Scientific and Statistics share the session history. Programmer calculations are excluded. Press `Ctrl+Shift+D` to clear the list. History disappears when you quit.

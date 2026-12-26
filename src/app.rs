@@ -1222,8 +1222,7 @@ impl CalculatorApp {
         form.from_index = from_index;
         form.to_index = to_index;
         ui.label(self.text.panel.value);
-        let value_edit = ui.add(TextEdit::singleline(&mut form.input).desired_width(240.0));
-        self.editing_panel |= value_edit.has_focus();
+        self.editing_panel |= number_edit(ui, &mut form.input, 240.);
         let (form, cached) = self.session.unit_form_with_result().unwrap();
         let value = match cached {
             Some(Err(e)) => (self.text.error)(*e),
@@ -1308,10 +1307,7 @@ impl CalculatorApp {
                 if i == unknown {
                     ui.label(&result);
                 } else if i < form.values.len() {
-                    let edit =
-                        ui.add(TextEdit::singleline(&mut form.values[i]).desired_width(220.0));
-
-                    focused |= edit.has_focus();
+                    focused |= number_edit(ui, &mut form.values[i], 220.);
                 }
             }
             let force = ui.button(self.text.panel.calculate).clicked();
@@ -1571,20 +1567,38 @@ fn combo_index(ui: &mut egui::Ui, id: &str, caption: &str, names: &[&str], index
         });
 }
 
+fn number_edit(ui: &mut egui::Ui, text: &mut String, width: f32) -> bool {
+    use egui::text::{CCursor, CCursorRange};
+    // Resolve Tab before TextEdit handles input, including digits delivered
+    // in the same frame. Pointer clicks still place the caret normally.
+    let id = ui.next_auto_id();
+    let focused = ui.memory_mut(|memory| {
+        memory.interested_in_focus(id);
+        memory.has_focus(id) && !memory.had_focus_last_frame(id)
+    });
+    if focused {
+        let mut state = TextEdit::load_state(ui.ctx(), id).unwrap_or_default();
+        let all = CCursorRange::two(CCursor::new(0), CCursor::new(text.chars().count()));
+        state.cursor.set_char_range(Some(all));
+        state.store(ui.ctx(), id);
+    }
+    ui.add(TextEdit::singleline(text).id(id).desired_width(width))
+        .has_focus()
+}
+
 fn date_row(ui: &mut egui::Ui, year: &mut String, month: &mut String, day: &mut String) -> bool {
     ui.horizontal(|ui| {
-        let y = ui.add(TextEdit::singleline(year).desired_width(70.0));
-        let m = ui.add(TextEdit::singleline(month).desired_width(40.0));
-        let d = ui.add(TextEdit::singleline(day).desired_width(40.0));
-        y.has_focus() || m.has_focus() || d.has_focus()
+        let y = number_edit(ui, year, 70.);
+        let m = number_edit(ui, month, 40.);
+        let d = number_edit(ui, day, 40.);
+        y || m || d
     })
     .inner
 }
 
 fn labeled_edit(ui: &mut egui::Ui, label: &str, text: &mut String) -> bool {
     ui.label(label);
-    let edit = ui.add(TextEdit::singleline(text).desired_width(48.0));
-    edit.has_focus()
+    number_edit(ui, text, 48.)
 }
 
 fn mods_of(mods: egui::Modifiers) -> Mods {
