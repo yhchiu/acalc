@@ -47,6 +47,10 @@ Enable **Edit → Copy result on equals** to copy the result automatically when 
 
 When arrows appear beside a long result, drag or scroll over the number, or press Left, Right, Home or End. These actions leave the clipboard unchanged.
 
+## Key sounds
+
+Turn on **Edit → Key sounds** to hear a short click for keypad buttons and calculator keystrokes. This is off by default. On Linux, playback uses the default ALSA device. The calculator also works without audio.
+
 ## Desktop preferences
 
 Restart acalc after changing the desktop text size. Windows supplies message and menu sizes. GNOME supplies the interface font size and text scaling through GSettings. KDE Plasma uses general and menu sizes from `kdeglobals`. On X11, XSettings can supply a missing general size. Native Wayland skips this lookup.
@@ -55,7 +59,7 @@ macOS and desktops without a usable size default to 14 logical units. Linux allo
 
 ## Settings file
 
-Language, always on top and copy settings are saved immediately. If saving fails, the selections still work for this session. **Reset** and `Ctrl+0` preserve these settings. Starting the app leaves older files unchanged. Missing or unknown settings use the defaults below.
+Language, window level, key sounds and copy settings are saved immediately. If saving fails, the selections still work for this session. **Reset** and `Ctrl+0` preserve these settings. Starting the app leaves older files unchanged. Missing or unknown settings use the defaults below.
 
 ```ini
 font=default
@@ -66,6 +70,7 @@ language=auto
 copy_on_click=true
 copy_on_equals=false
 always_on_top=false
+key_sounds=false
 ```
 
 | System | Location |

@@ -49,6 +49,8 @@ On Windows, macOS and Linux with X11, enable **View → Always on top** to keep 
 
 Click anywhere in the display to copy the value. To copy results automatically when you press `=` or `Enter`, enable **Edit → Copy result on equals**.
 
+Enable **Edit → Key sounds** to hear a click when using the keypad or typing a calculation.
+
 Press `Ctrl+H` to open History and click a result to reuse it. Use `Ctrl+U` to convert units or `Ctrl+E` to compare dates. Close the panel with `Ctrl+F4`. On macOS, use Command for Ctrl and Option for Alt.
 
 [Modes](docs/modes.md) · [Side panels and worksheets](docs/panels.md) · [Keyboard shortcuts](docs/shortcuts.md) · [Appearance](docs/appearance.md) · [Rendering](docs/rendering.md)

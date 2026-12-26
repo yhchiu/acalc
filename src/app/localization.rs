@@ -548,6 +548,30 @@ fn restores_the_saved_level_once_only_on_supported_desktops() {
 }
 
 #[test]
+fn edit_menu_saves_key_sounds_in_every_language() {
+    let dir = std::env::temp_dir().join(format!("acalc-sound-{}", std::process::id()));
+    let path = dir.join("appearance.ini");
+    for locale in Locale::ALL {
+        let ctx = egui::Context::default();
+        let mut app = localized(&ctx, Typography::initial(Appearance::default()), locale);
+        app.path = Some(path.clone());
+        let m = app.text.menu;
+        assert!(!app.key_sounds);
+        for enabled in [true, false] {
+            for label in [m.edit, m.key_sounds] {
+                let out = frame(&ctx, &mut app, true, vec![]);
+                click_at(&ctx, &mut app, true, label_rect(&out, label).center());
+            }
+            assert_eq!(app.key_sounds, enabled);
+            let prefs = Preferences::read(&path).unwrap();
+            assert_eq!(prefs.key_sounds, enabled);
+            assert_eq!(prefs.copy, Default::default());
+        }
+    }
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
 fn tab_selects_side_panel_numbers_for_replacement() {
     for panel in [
         Panel::Units,

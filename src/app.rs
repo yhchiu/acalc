@@ -37,6 +37,7 @@ pub struct CalculatorApp {
     key_scale: f32,
     supports_always_on_top: bool,
     always_on_top: bool,
+    key_sounds: bool,
     display: crate::display::Display,
     typo: Typography,
     draft: Option<Appearance>,
@@ -159,6 +160,7 @@ impl CalculatorApp {
             key_scale: 1.,
             supports_always_on_top,
             always_on_top: preferences.always_on_top,
+            key_sounds: preferences.key_sounds,
             display: crate::display::Display::new(preferences.copy),
             draft: None,
             language: preferences.language,
@@ -198,6 +200,7 @@ impl CalculatorApp {
             language: self.language,
             copy: self.display.copy,
             always_on_top: self.always_on_top,
+            key_sounds: self.key_sounds,
         }
         .save(self.path.as_deref())
         .is_err();
@@ -298,21 +301,26 @@ impl CalculatorApp {
         });
         for action in actions {
             match action {
-                InputAction::Command(Command::Equals) => self.equals(ctx),
-                InputAction::Command(cmd) => {
-                    if let Effect::Copy(text) = self.session.apply(cmd) {
-                        ctx.copy_text(text);
-                    }
-                }
+                InputAction::Command(cmd) => self.press(ctx, cmd),
                 InputAction::Paste(text) => self.session.paste(&text),
             }
         }
     }
 
-    fn equals(&mut self, ctx: &egui::Context) {
-        self.session.apply(Command::Equals);
-        // The next event in this frame may already start another calculation.
-        self.display.copy_after_equals(ctx, &self.session);
+    fn press(&mut self, ctx: &egui::Context, cmd: Command) {
+        if self.key_sounds
+            && !is_global(cmd)
+            && !matches!(cmd, Command::Copy | Command::PasteRequest)
+        {
+            crate::sound::play();
+        }
+        if let Effect::Copy(text) = self.session.apply(cmd) {
+            ctx.copy_text(text);
+        }
+        if cmd == Command::Equals {
+            // The next event in this frame may already start another calculation.
+            self.display.copy_after_equals(ctx, &self.session);
+        }
     }
 
     fn sync_window(&mut self, ctx: &egui::Context) {
@@ -629,7 +637,8 @@ impl CalculatorApp {
         let copy = &mut self.display.copy;
         let click = ui.checkbox(&mut copy.on_click, m.copy_on_click);
         let equals = ui.checkbox(&mut copy.on_equals, m.copy_on_equals);
-        if click.changed() || equals.changed() {
+        let sound = ui.checkbox(&mut self.key_sounds, m.key_sounds);
+        if click.changed() || equals.changed() || sound.changed() {
             self.save();
             ui.close_menu();
         }
@@ -729,7 +738,7 @@ impl CalculatorApp {
                     .pad()
                     .key(ui, grid.cell(c + i, row), label, *kind, *enabled)
                 {
-                    self.session.apply(*cmd);
+                    self.press(ui.ctx(), *cmd);
                 }
             }
         }
@@ -749,48 +758,48 @@ impl CalculatorApp {
                     .pad()
                     .key(ui, rect, label, Kind::Digit, digits[d as usize])
                 {
-                    self.session.apply(Command::Digit(d));
+                    self.press(ui.ctx(), Command::Digit(d));
                 }
             }
             if self
                 .pad()
                 .key(ui, grid.cell(c + 3, row + 2), op_label, Kind::Op, true)
             {
-                self.session.apply(op);
+                self.press(ui.ctx(), op);
             }
         }
         if self
             .pad()
             .key(ui, grid.span(c, 5, 2, 1), "0", Kind::Digit, digits[0])
         {
-            self.session.apply(Command::Digit(0));
+            self.press(ui.ctx(), Command::Digit(0));
         }
         if self
             .pad()
             .key(ui, grid.cell(c + 2, 5), ".", Kind::Digit, extras)
         {
-            self.session.apply(Command::Dot);
+            self.press(ui.ctx(), Command::Dot);
         }
         if self.pad().key(ui, grid.cell(c + 3, 5), "+", Kind::Op, true) {
-            self.session.apply(Command::Add);
+            self.press(ui.ctx(), Command::Add);
         }
         if self
             .pad()
             .key(ui, grid.cell(c + 4, 2), "%", Kind::Op, extras)
         {
-            self.session.apply(Command::Percent);
+            self.press(ui.ctx(), Command::Percent);
         }
         if self
             .pad()
             .key(ui, grid.cell(c + 4, 3), "1/x", Kind::Op, extras)
         {
-            self.session.apply(Command::Recip);
+            self.press(ui.ctx(), Command::Recip);
         }
         if self
             .pad()
             .key(ui, grid.span(c + 4, 4, 1, 2), "=", Kind::Equal, true)
         {
-            self.equals(ui.ctx());
+            self.press(ui.ctx(), Command::Equals);
         }
     }
 
@@ -817,7 +826,7 @@ impl CalculatorApp {
                 .pad()
                 .choice(ui, cell, label, self.session.angle() == angle)
             {
-                self.session.apply(cmd);
+                self.press(ui.ctx(), cmd);
             }
         }
     }
@@ -870,7 +879,7 @@ impl CalculatorApp {
                     _ => Kind::Func,
                 };
                 if self.pad().key(ui, grid.cell(col, row), label, kind, true) {
-                    self.session.apply(cmd);
+                    self.press(ui.ctx(), cmd);
                 }
             }
         }
@@ -894,7 +903,7 @@ impl CalculatorApp {
                 .pad()
                 .choice(ui, cell, label, self.session.int_base() == base)
             {
-                self.session.apply(cmd);
+                self.press(ui.ctx(), cmd);
             }
         }
         let words = grid.span(0, 3, 1, 3);
@@ -913,7 +922,7 @@ impl CalculatorApp {
                 .pad()
                 .choice(ui, cell, label, self.session.word_size() == word)
             {
-                self.session.apply(cmd);
+                self.press(ui.ctx(), cmd);
             }
         }
 
@@ -922,7 +931,7 @@ impl CalculatorApp {
             .pad()
             .key(ui, grid.span(c, 0, 2, 1), "Mod", Kind::Func, true)
         {
-            self.session.apply(Command::Mod);
+            self.press(ui.ctx(), Command::Mod);
         }
         let pairs = [
             (("(", Command::LParen), (")", Command::RParen)),
@@ -933,13 +942,13 @@ impl CalculatorApp {
         ];
         for (i, ((a, a_cmd), (b, b_cmd))) in pairs.into_iter().enumerate() {
             if self.pad().key(ui, grid.cell(c, i + 1), a, Kind::Func, true) {
-                self.session.apply(a_cmd);
+                self.press(ui.ctx(), a_cmd);
             }
             if self
                 .pad()
                 .key(ui, grid.cell(c + 1, i + 1), b, Kind::Func, true)
             {
-                self.session.apply(b_cmd);
+                self.press(ui.ctx(), b_cmd);
             }
         }
         for (row, digit) in (10u8..16).enumerate() {
@@ -953,7 +962,7 @@ impl CalculatorApp {
                 .pad()
                 .key(ui, grid.cell(c + 2, row), label, Kind::Digit, enabled)
             {
-                self.session.apply(Command::Digit(digit));
+                self.press(ui.ctx(), Command::Digit(digit));
             }
         }
     }
@@ -1026,6 +1035,9 @@ impl CalculatorApp {
             }
         }
         if let Some(index) = toggled {
+            if self.key_sounds {
+                crate::sound::play();
+            }
             self.session.toggle_bit(index);
         }
     }
@@ -1041,13 +1053,13 @@ impl CalculatorApp {
             Kind::Equal,
             true,
         ) {
-            self.session.apply(Command::AddDatum);
+            self.press(ui.ctx(), Command::AddDatum);
         }
         if self
             .pad()
             .key(ui, grid.cell(2, 2), "CAD", Kind::Clear, true)
         {
-            self.session.apply(Command::ClearData);
+            self.press(ui.ctx(), Command::ClearData);
         }
         for (col, (label, stat)) in [
             ("n", Stat::Count),
@@ -1061,7 +1073,7 @@ impl CalculatorApp {
                 .pad()
                 .key(ui, grid.cell(col, 3), label, Kind::Func, true)
             {
-                self.session.apply(Command::Stat(stat));
+                self.press(ui.ctx(), Command::Stat(stat));
             }
         }
         let pairs = [
@@ -1073,7 +1085,7 @@ impl CalculatorApp {
             for (i, (label, stat)) in pair.into_iter().enumerate() {
                 let rect = layout::split_h(band, 2, i, layout::GAP);
                 if self.pad().key(ui, rect, label, Kind::Func, true) {
-                    self.session.apply(Command::Stat(stat));
+                    self.press(ui.ctx(), Command::Stat(stat));
                 }
             }
         }

@@ -49,6 +49,8 @@ Windows 版未簽署，可能出現 SmartScreen 警告。macOS 版採臨時簽�
 
 點一下數字顯示區的任意位置即可複製數值。若想在按下 `=` 或 `Enter` 後直接貼上結果，請勾選 **編輯 → 計算完成後自動複製**。
 
+勾選 **編輯 → 按鍵音**，點選計算機按鍵或用鍵盤輸入算式時就會發出短促的按鍵聲。
+
 按 `Ctrl+H` 開啟歷程記錄，點選先前的結果即可再次使用。按 `Ctrl+U` 換算單位，按 `Ctrl+E` 計算日期差，按 `Ctrl+F4` 關閉側欄。macOS 可用 Command 代替 Ctrl、Option 代替 Alt。
 
 [運算模式](docs/modes.zh-TW.md) · [側欄與工作表](docs/panels.zh-TW.md) · [快捷鍵](docs/shortcuts.zh-TW.md) · [外觀設定](docs/appearance.zh-TW.md) · [繪圖方式](docs/rendering.zh-TW.md)

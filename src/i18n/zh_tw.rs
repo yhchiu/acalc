@@ -29,6 +29,7 @@ pub static TEXT: Catalog = Catalog {
         paste: "貼上",
         copy_on_click: "點擊顯示區複製",
         copy_on_equals: "計算完成後自動複製",
+        key_sounds: "按鍵音",
         clear: "清除歷程記錄",
         about: "關於小算盤",
     },

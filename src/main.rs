@@ -12,6 +12,7 @@ mod i18n;
 mod layout;
 #[cfg(any(windows, target_os = "linux", feature = "software-render"))]
 mod software;
+mod sound;
 mod system_locale;
 mod theme;
 mod typography;

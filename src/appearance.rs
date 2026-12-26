@@ -67,6 +67,7 @@ pub struct Preferences {
     pub language: Language,
     pub copy: CopySettings,
     pub always_on_top: bool,
+    pub key_sounds: bool,
 }
 impl Preferences {
     pub fn load() -> Self {
@@ -101,6 +102,11 @@ impl Preferences {
                         prefs.always_on_top = enabled;
                     }
                 }
+                ("key_sounds", _) => {
+                    if let Ok(enabled) = value.parse() {
+                        prefs.key_sounds = enabled;
+                    }
+                }
                 ("font", _) => prefs.appearance.monospace = value == "monospace",
                 ("keys", Ok(n)) if FONT_RANGE.contains(&n) => prefs.appearance.keys = n,
                 ("result", Ok(n)) if FONT_RANGE.contains(&n) => prefs.appearance.result = n,
@@ -129,14 +135,15 @@ impl Preferences {
         let mut file = File::create_new(&tmp)?;
         let result = writeln!(
             file,
-            "font={font}\nkeys={}\nresult={}\nzoom={}\nlanguage={}\ncopy_on_click={}\ncopy_on_equals={}\nalways_on_top={}",
+            "font={font}\nkeys={}\nresult={}\nzoom={}\nlanguage={}\ncopy_on_click={}\ncopy_on_equals={}\nalways_on_top={}\nkey_sounds={}",
             self.appearance.keys,
             self.appearance.result,
             self.appearance.zoom,
             self.language.code(),
             self.copy.on_click,
             self.copy.on_equals,
-            self.always_on_top
+            self.always_on_top,
+            self.key_sounds
         );
         drop(file);
         let result = result.and_then(|_| fs::rename(&tmp, path));
@@ -160,6 +167,7 @@ mod tests {
         let mut prefs = Preferences {
             language: Language::Auto,
             always_on_top: false,
+            key_sounds: false,
             copy: CopySettings {
                 on_click: true,
                 on_equals: false,
@@ -182,6 +190,7 @@ mod tests {
         prefs.copy.on_click = false;
         prefs.copy.on_equals = true;
         prefs.always_on_top = true;
+        prefs.key_sounds = true;
         for language in
             std::iter::once(Language::Auto).chain(crate::i18n::Locale::ALL.map(Language::Manual))
         {
@@ -189,13 +198,13 @@ mod tests {
             for zoom in ZOOM_LEVELS {
                 prefs.appearance.zoom = zoom;
                 prefs.write(&path).unwrap();
-                assert_eq!(fs::read_to_string(&path).unwrap().lines().count(), 8);
+                assert_eq!(fs::read_to_string(&path).unwrap().lines().count(), 9);
                 assert_eq!(Preferences::read(&path).unwrap(), prefs);
             }
         }
         fs::write(
             &path,
-            "font=unknown\nkeys=79\nresult=151\nzoom=110\nbad line\nlanguage=zh\ncopy_on_click=invalid\ncopy_on_equals=invalid\nalways_on_top=invalid",
+            "font=unknown\nkeys=79\nresult=151\nzoom=110\nbad line\nlanguage=zh\ncopy_on_click=invalid\ncopy_on_equals=invalid\nalways_on_top=invalid\nkey_sounds=invalid",
         )
         .unwrap();
         assert_eq!(Preferences::read(&path).unwrap(), Preferences::default());
