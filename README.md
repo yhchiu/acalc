@@ -21,14 +21,14 @@ The change takes effect immediately, keeps your calculation and saves your choic
 
 ## Install
 
-**[Download the latest release from GitHub](https://github.com/yhchiu/acalc/releases/latest)** and choose a file under **Assets**. Replace `1.1.1` below with the downloaded version.
+**[Download the latest release from GitHub](https://github.com/yhchiu/acalc/releases/latest)** and choose a file under **Assets**. Replace `1.1.2` below with the downloaded version.
 
 | Platform | Install | Portable |
 |---|---|---|
 | Windows x64 | Run the file ending in `-setup.exe`. | Run the other `.exe` directly. |
 | macOS (Apple silicon or Intel) | Open the `.dmg` and drag acalc to Applications. | Extract the `.app.zip` and open `acalc.app`. |
-| Debian / Ubuntu | `sudo apt install ./acalc-1.1.1-linux-amd64.deb` | Extract the x86-64 `.tar.gz` and run `./acalc`. |
-| Fedora / RHEL | `sudo dnf install ./acalc-1.1.1-linux-x86_64.rpm` | Use the same Linux archive. |
+| Debian / Ubuntu | `sudo apt install ./acalc-1.1.2-linux-amd64.deb` | Extract the x86-64 `.tar.gz` and run `./acalc`. |
+| Fedora / RHEL | `sudo dnf install ./acalc-1.1.2-linux-x86_64.rpm` | Use the same Linux archive. |
 
 Windows builds are unsigned and may trigger SmartScreen. macOS builds are ad-hoc signed without notarization, so Gatekeeper may block them.
 

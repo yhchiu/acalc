@@ -12,11 +12,11 @@ Windows 和 Linux 預設透過 GDI、X11 或原生 Wayland 使用 CPU 繪圖。�
 ACALC_RENDERER=opengl ./acalc
 ```
 
-在 Windows 可攜版執行檔所在的資料夾開啟命令提示字元，將 `1.1.1` 換成下載的版本號。
+在 Windows 可攜版執行檔所在的資料夾開啟命令提示字元，將 `1.1.2` 換成下載的版本號。
 
 ```bat
 set "ACALC_RENDERER=opengl"
-acalc-1.1.1-windows-x86_64.exe
+acalc-1.1.2-windows-x86_64.exe
 set "ACALC_RENDERER="
 ```
 
