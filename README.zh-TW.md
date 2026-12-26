@@ -21,14 +21,14 @@ acalc 是適用於 Windows、Linux 和 macOS 的原生桌面計算機，沿用 W
 
 ## 安裝
 
-建議從 **[GitHub Releases 下載最新版本](https://github.com/yhchiu/acalc/releases/latest)**，在 **Assets** 選擇適合的檔案。請將下列指令中的 `1.1.1` 換成下載的版本號。
+建議從 **[GitHub Releases 下載最新版本](https://github.com/yhchiu/acalc/releases/latest)**，在 **Assets** 選擇適合的檔案。請將下列指令中的 `1.1.2` 換成下載的版本號。
 
 | 平台 | 安裝方式 | 免安裝版 |
 |---|---|---|
 | Windows x64 | 執行檔名以 `-setup.exe` 結尾的安裝程式。 | 直接執行另一個 `.exe`。 |
 | macOS（Apple 晶片或 Intel） | 開啟 `.dmg`，將 acalc 拖到「應用程式」。 | 解開 `.app.zip`，開啟 `acalc.app`。 |
-| Debian / Ubuntu | `sudo apt install ./acalc-1.1.1-linux-amd64.deb` | 解開 x86-64 的 `.tar.gz`，執行 `./acalc`。 |
-| Fedora / RHEL | `sudo dnf install ./acalc-1.1.1-linux-x86_64.rpm` | 使用同一份 Linux 壓縮檔。 |
+| Debian / Ubuntu | `sudo apt install ./acalc-1.1.2-linux-amd64.deb` | 解開 x86-64 的 `.tar.gz`，執行 `./acalc`。 |
+| Fedora / RHEL | `sudo dnf install ./acalc-1.1.2-linux-x86_64.rpm` | 使用同一份 Linux 壓縮檔。 |
 
 Windows 版未簽署，可能出現 SmartScreen 警告。macOS 版採臨時簽署，未經 Apple 公證，Gatekeeper 可能會阻擋開啟。
 
