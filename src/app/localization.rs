@@ -511,6 +511,9 @@ fn restores_the_saved_level_once_only_on_supported_desktops() {
         click_at(&ctx, &mut app, false, label_rect(&out, "View").center());
         let out = frame(&ctx, &mut app, false, vec![]);
         assert!(window_levels(&out).is_empty());
+        let m = app.text.menu;
+        let basic = label_rect(&out, m.basic);
+        assert!(basic.bottom() < label_rect(&out, m.history).top());
         assert_eq!(
             labels(&out).any(|(t, _)| t.galley.text() == "Always on top"),
             supported

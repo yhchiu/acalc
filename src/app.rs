@@ -584,12 +584,12 @@ impl CalculatorApp {
             self.save();
             ui.close_menu();
         }
+        self.panel_item(ui, m.basic, "Ctrl+F4", Panel::None);
         self.panel_item(ui, m.history, "Ctrl+H", Panel::History);
         if menu_item(ui, m.grouping, "", self.session.grouping()) {
             self.session.apply(Command::ToggleGrouping);
             ui.close_menu();
         }
-        self.panel_item(ui, m.basic, "Ctrl+F4", Panel::None);
         self.panel_item(ui, m.units, "Ctrl+U", Panel::Units);
         self.panel_item(ui, m.date, "Ctrl+E", Panel::Date);
         ui.menu_button(m.sheets, |ui| {
