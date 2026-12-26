@@ -512,8 +512,20 @@ fn restores_the_saved_level_once_only_on_supported_desktops() {
         let out = frame(&ctx, &mut app, false, vec![]);
         assert!(window_levels(&out).is_empty());
         let m = app.text.menu;
+        let above = label_rect(
+            &out,
+            if supported {
+                m.always_on_top
+            } else {
+                m.appearance
+            },
+        );
         let basic = label_rect(&out, m.basic);
         assert!(basic.bottom() < label_rect(&out, m.history).top());
+        assert!(out.shapes.iter().any(|s| matches!(&s.shape,
+            egui::Shape::LineSegment { points: [a, b], .. }
+                if a.y == b.y && a.y > above.bottom() && a.y < basic.top()
+        )));
         assert_eq!(
             labels(&out).any(|(t, _)| t.galley.text() == "Always on top"),
             supported

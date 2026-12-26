@@ -584,6 +584,7 @@ impl CalculatorApp {
             self.save();
             ui.close_menu();
         }
+        ui.separator();
         self.panel_item(ui, m.basic, "Ctrl+F4", Panel::None);
         self.panel_item(ui, m.history, "Ctrl+H", Panel::History);
         if menu_item(ui, m.grouping, "", self.session.grouping()) {
