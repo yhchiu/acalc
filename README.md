@@ -1,4 +1,4 @@
-# acalc
+# <img src="assets/acalc.png" width="40" height="40" alt=""> acalc
 
 English · [繁體中文](README.zh-TW.md)
 
@@ -55,6 +55,12 @@ Press `Ctrl+H` to open History and click a result to reuse it. Use `Ctrl+U` to c
 
 [Modes](docs/modes.md) · [Side panels and worksheets](docs/panels.md) · [Keyboard shortcuts](docs/shortcuts.md) · [Appearance](docs/appearance.md) · [Rendering](docs/rendering.md)
 
+## License
+
+Copyright (C) Yu-Hsiung Chiu
+
+[GNU GPL v3.0 only](LICENSE)
+
 ---
 
-[Testing](docs/testing.md) · [Packaging](docs/packaging.md) · [Publishing releases](docs/releasing.md) · [Bundled fonts](docs/fonts.md) · [GNU GPL v3.0 only](LICENSE)
+[Testing](docs/testing.md) · [Packaging](docs/packaging.md) · [Publishing releases](docs/releasing.md) · [Bundled fonts](docs/fonts.md)

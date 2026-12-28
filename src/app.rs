@@ -1348,6 +1348,7 @@ impl CalculatorApp {
             .resizable(false)
             .show(ctx, |ui| {
                 ui.label(concat!("acalc ", env!("CARGO_PKG_VERSION")));
+                ui.label("Copyright (C) Yu-Hsiung Chiu");
                 ui.label(self.text.about.description);
                 ui.label(self.text.about.precedence);
                 for (id, title, text) in [

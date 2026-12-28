@@ -1,4 +1,4 @@
-# acalc
+# <img src="assets/acalc.png" width="40" height="40" alt=""> acalc
 
 [English](README.md) · 繁體中文
 
@@ -55,6 +55,12 @@ Windows 版未簽署，可能出現 SmartScreen 警告。macOS 版採臨時簽�
 
 [運算模式](docs/modes.zh-TW.md) · [側欄與工作表](docs/panels.zh-TW.md) · [快捷鍵](docs/shortcuts.zh-TW.md) · [外觀設定](docs/appearance.zh-TW.md) · [繪圖方式](docs/rendering.zh-TW.md)
 
+## 授權
+
+Copyright (C) Yu-Hsiung Chiu
+
+[GNU GPL 授權（僅第 3 版）](LICENSE)
+
 ---
 
-[測試](docs/testing.zh-TW.md) · [封裝](docs/packaging.zh-TW.md) · [發布版本](docs/releasing.zh-TW.md) · [內建字型](docs/fonts.zh-TW.md) · [GNU GPL 授權（僅第 3 版）](LICENSE)
+[測試](docs/testing.zh-TW.md) · [封裝](docs/packaging.zh-TW.md) · [發布版本](docs/releasing.zh-TW.md) · [內建字型](docs/fonts.zh-TW.md)
