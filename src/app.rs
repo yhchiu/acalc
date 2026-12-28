@@ -1144,6 +1144,21 @@ impl CalculatorApp {
         spacing.button_padding = vec2(10.0, 4.0);
         spacing.interact_size.y = 26.0_f32.max(self.typo.line(Role::Body) + 8.);
         spacing.item_spacing.y = 6.0;
+        let menu = self.text.menu;
+        let title = match panel {
+            Panel::None => return,
+            Panel::History => menu.history,
+            Panel::Units => menu.units,
+            Panel::Date => menu.date,
+            Panel::Mortgage => menu.mortgage,
+            Panel::Lease => menu.lease,
+            Panel::Mpg => menu.mpg,
+            Panel::LitersPer100 => menu.liters,
+        };
+        if panel_title(ui, title, menu.basic) {
+            self.session.apply(Command::SetPanel(Panel::None));
+            return;
+        }
         if panel == Panel::History {
             return self.history_panel(ui);
         }
@@ -1161,7 +1176,6 @@ impl CalculatorApp {
     }
 
     fn history_panel(&mut self, ui: &mut egui::Ui) {
-        panel_title(ui, self.text.menu.history);
         let rows: Vec<(usize, String, String)> = self
             .session
             .history()
@@ -1194,7 +1208,6 @@ impl CalculatorApp {
     }
 
     fn units_panel(&mut self, ui: &mut egui::Ui) {
-        panel_title(ui, self.text.menu.units);
         let Some(form) = self.session.unit_form_mut() else {
             return;
         };
@@ -1244,7 +1257,6 @@ impl CalculatorApp {
     }
 
     fn date_panel(&mut self, ui: &mut egui::Ui) {
-        panel_title(ui, self.text.menu.date);
         let Some(form) = self.session.date_form_mut() else {
             return;
         };
@@ -1281,14 +1293,6 @@ impl CalculatorApp {
     }
 
     fn sheet_panel(&mut self, ui: &mut egui::Ui) {
-        let title = match self.session.panel() {
-            Panel::Mortgage => self.text.menu.mortgage,
-            Panel::Lease => self.text.menu.lease,
-            Panel::Mpg => self.text.menu.mpg,
-            Panel::LitersPer100 => self.text.menu.liters,
-            _ => return,
-        };
-        panel_title(ui, title);
         let mut focused = false;
         {
             let Some(form) = self.session.sheet_mut() else {
@@ -1490,10 +1494,24 @@ impl Pad {
     }
 }
 
-/// Title at the top of a side panel.
-fn panel_title(ui: &mut egui::Ui, title: &str) {
-    ui.label(RichText::new(title).heading().color(theme::TEXT));
+/// Keep the close button visible while the panel contents scroll.
+fn panel_title(ui: &mut egui::Ui, title: &str, basic: &str) -> bool {
+    let size = vec2(ui.available_width(), ui.spacing().interact_size.y);
+    let close = ui.allocate_ui_with_layout(
+        size,
+        egui::Layout::right_to_left(egui::Align::Center),
+        |ui| {
+            let close = ui
+                .button(RichText::new("×").heading())
+                .on_hover_text(format!("{basic} (Ctrl+F4)"));
+            ui.with_layout(egui::Layout::left_to_right(egui::Align::Center), |ui| {
+                ui.add(egui::Label::new(RichText::new(title).heading().color(theme::TEXT)).wrap());
+            });
+            close.clicked()
+        },
+    );
     ui.add_space(8.0);
+    close.inner
 }
 
 /// One history entry: expression above, result below, both right-aligned.

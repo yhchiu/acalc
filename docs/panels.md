@@ -2,7 +2,7 @@
 
 [acalc](../README.md) · [繁體中文](panels.zh-TW.md)
 
-Open one panel at a time from **View**. Choose **View → Basic** or press `Ctrl+F4` to return to the keypad alone.
+Open one panel at a time from **View**. Click **×** in the panel’s upper-right corner, choose **View → Basic**, or press `Ctrl+F4` to close the panel and keep the current calculator mode.
 
 Press `Tab` or `Shift+Tab` to move between fields in the conversion, date and worksheet panels. The selected field’s number is highlighted so you can type a replacement immediately. Click inside a number to edit individual digits.
 

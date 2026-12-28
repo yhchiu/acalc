@@ -572,6 +572,36 @@ fn edit_menu_saves_key_sounds_in_every_language() {
 }
 
 #[test]
+fn closing_each_side_panel_keeps_the_calculator_mode_and_value() {
+    let ctx = egui::Context::default();
+    let typo = Typography::initial(Appearance::default());
+    let mut app = localized(&ctx, typo, Locale::En);
+    app.session.set_mode(Mode::Scientific);
+    app.session.paste("42");
+    let menu = app.text.menu;
+    for (panel, title) in [
+        (Panel::History, menu.history),
+        (Panel::Units, menu.units),
+        (Panel::Date, menu.date),
+        (Panel::Mortgage, menu.mortgage),
+        (Panel::Lease, menu.lease),
+        (Panel::Mpg, menu.mpg),
+        (Panel::LitersPer100, menu.liters),
+    ] {
+        app.session.apply(Command::SetPanel(panel));
+        let out = frame(&ctx, &mut app, true, vec![]);
+        let heading = label_rect(&out, title);
+        let close = label_rect(&out, "×");
+        assert!(close.left() > heading.right());
+        assert!(heading.y_range().contains(close.center().y));
+        click_at(&ctx, &mut app, true, close.center());
+        assert_eq!(app.session.panel(), Panel::None, "{panel:?}");
+        assert_eq!(app.session.mode(), Mode::Scientific);
+        assert_eq!(app.session.display(), "42");
+    }
+}
+
+#[test]
 fn tab_selects_side_panel_numbers_for_replacement() {
     for panel in [
         Panel::Units,
